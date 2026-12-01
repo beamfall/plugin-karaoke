@@ -3,6 +3,7 @@ package karaoke
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -161,5 +162,64 @@ func TestParseLRCOffsetClampKeepsLines(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, []string{"one", "two", "three", "four"}) {
 		t.Fatalf("lines = %q: clamped lines must not read as translations", got)
+	}
+}
+
+// A line of "<" characters closed by one ">" used to be rescanned for each "<",
+// so a 1 MiB sidecar took tens of seconds to parse. The scan must stay linear,
+// and a timestamp after stray "<" characters must still be found.
+func TestParseLRCStrayAngleBracketsAreLinear(t *testing.T) {
+	input := "[00:01.00]" + strings.Repeat("<", 400_000) + ">word\n"
+	started := time.Now()
+	lrc, err := ParseLRC([]byte(input))
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("ParseLRC took %v on a line of stray \"<\"", elapsed)
+	}
+	if err != nil || len(lrc.Lyrics.Lines) != 1 {
+		t.Fatalf("ParseLRC = %v, %v; want one line", lrc.Lyrics.Lines, err)
+	}
+
+	lrc, err = ParseLRC([]byte("[00:01.00]<a <b<00:02.00>c\n"))
+	if err != nil || !lrc.WordTimed {
+		t.Fatalf("a timestamp after stray \"<\" must still be a word tag: %+v, %v", lrc, err)
+	}
+	if got := lrc.Lyrics.Lines[0].Syllables[1].Start; got != ms(2000) {
+		t.Fatalf("word tag start = %v, want 2s", got)
+	}
+}
+
+// Every stamp repeats every word tag, so a small file could expand into
+// stamps*tags syllables (gigabytes) and take the server down.
+func TestParseLRCRepeatExpansionIsBounded(t *testing.T) {
+	const n = 20_000 // about 400 KB of input, 400 million syllables unbounded
+	input := strings.Repeat("[00:01.00]", n) + strings.Repeat("<00:01.00>a", n)
+	if _, err := ParseLRC([]byte(input)); err == nil {
+		t.Fatal("ParseLRC accepted a file that expands past the syllable limit")
+	}
+	// A normal chorus repeat is unaffected.
+	if _, err := ParseLRC([]byte("[00:10.00][00:40.00]<00:10.00>Na <00:10.50>na\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An [offset:] too large for a Duration used to overflow and wrap into an
+// unrelated shift; a huge positive offset must clamp every line to zero like
+// any other offset past the line's start.
+func TestParseLRCHugeOffsetDoesNotOverflow(t *testing.T) {
+	for _, offset := range []string{"+10000000000000", "+9223372036854775807", "-10000000000000"} {
+		lrc, err := ParseLRC([]byte("[offset:" + offset + "]\n[00:01.00]one\n[00:02.00]two\n"))
+		if err != nil {
+			t.Fatalf("offset %s: %v", offset, err)
+		}
+		first := lrc.Lyrics.Lines[0].Start
+		if strings.HasPrefix(offset, "-") {
+			if first < time.Hour {
+				t.Errorf("offset %s: first line starts at %v, want a large positive delay", offset, first)
+			}
+			continue
+		}
+		if first != 0 || lrc.Lyrics.Lines[1].Start != 0 {
+			t.Errorf("offset %s: lines start at %v and %v, want both clamped to 0", offset, first, lrc.Lyrics.Lines[1].Start)
+		}
 	}
 }
