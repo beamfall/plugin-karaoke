@@ -1,6 +1,7 @@
 package karaoke
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -118,7 +119,7 @@ func (p *Parser) Parse(path string, probe sdk.ParseProbe) (sdk.ParsedMedia, bool
 }
 
 // ParseMediaFields derives the karaoke text Media fields declared in the
-// bundle: artist, disc-id, brand, language, genre, vocals, singers, and
+// bundle: artist, disc-id, track, brand, language, genre, vocals, singers, and
 // lyrics-sync.
 func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.ParsedTextField {
 	s, ok := analyze(path, probe)
@@ -133,6 +134,9 @@ func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.Parse
 	}
 	add("artist", s.artist)
 	add("disc-id", s.discID)
+	if s.track > 0 {
+		add("track", fmt.Sprintf("%02d", s.track))
+	}
 	add("brand", s.brand)
 	add("language", s.language)
 	add("genre", s.genre)

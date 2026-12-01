@@ -101,7 +101,12 @@ func Bundle() sdk.Bundle {
 			// addresses a track.
 			{Name: "disc-id", Type: "text", Searchable: true, Filterable: true, Sortable: true,
 				Label: sdk.LocaleString{"en": "Disc", "fr": "Disque"}},
-			{Name: "brand", Type: "text", Filterable: true,
+			// The track on that disc, two digits ("03") as the label prints
+			// it, so a text sort keeps disc order (a CD holds at most 99
+			// tracks). It mirrors the parsed Index ordinal.
+			{Name: "track", Type: "text", Sortable: true,
+				Label: sdk.LocaleString{"en": "Track", "fr": "Piste"}},
+			{Name: "brand", Type: "text", Filterable: true, Sortable: true,
 				Label: sdk.LocaleString{"en": "Label", "fr": "Label"}},
 			{Name: "language", Type: "text", Filterable: true,
 				Label: sdk.LocaleString{"en": "Language", "fr": "Langue"}},
@@ -118,7 +123,10 @@ func Bundle() sdk.Bundle {
 			{Name: "lyrics-sync", Type: "text",
 				Label: sdk.LocaleString{"en": "Lyric Sync", "fr": "Synchronisation des paroles"}},
 		},
-		LockableMediaFields: []string{"title", "media.artist", "media.disc-id", "media.language"},
+		// An operator's edit to any of these outranks the file name on every
+		// rescan: a mislabeled disc, track or brand is fixed once.
+		LockableMediaFields: []string{"title", "media.artist", "media.disc-id", "media.track",
+			"media.brand", "media.language"},
 		Layouts: []sdk.LayoutSpec{{ID: "home", Role: "browse", Sections: []sdk.SectionSpec{
 			{ID: "recently-sung", Kind: "shelf",
 				Title:       sdk.LocaleString{"en": "Recently Sung", "fr": "Chantées récemment"},
