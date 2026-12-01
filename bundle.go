@@ -107,6 +107,12 @@ func Bundle() sdk.Bundle {
 			{Name: "lyrics-sync", Type: "text",
 				Label: sdk.LocaleString{"en": "Lyric Sync", "fr": "Synchronisation des paroles"}},
 		},
+		// Disc order: a KJ's printed songbook lists a label's discs, then each
+		// disc's tracks. Hosts sort by brand, then disc, then track, then
+		// title; a song with no disc trails.
+		MediaSorts: []sdk.MediaSortSpec{{Name: "disc",
+			Label:  sdk.LocaleString{"en": "Disc order", "fr": "Ordre des disques"},
+			Fields: []string{"brand", "disc-id", "track"}}},
 		// An operator's edit to any of these outranks the file name on every
 		// rescan: a mislabeled disc, track or brand is fixed once.
 		LockableMediaFields: []string{"title", "media.artist", "media.disc-id", "media.track",
