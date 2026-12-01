@@ -1,0 +1,93 @@
+package karaoke_test
+
+import (
+	"slices"
+	"sort"
+	"testing"
+
+	sdk "github.com/beamfall/plugin-sdk"
+
+	karaoke "github.com/beamfall/plugin-karaoke"
+)
+
+// An operator's fix to a song's disc, track or brand is locked, so a rescan
+// that reads the file name again never undoes it.
+func TestBundleLocksDiscTrackAndBrand(t *testing.T) {
+	lockable := karaoke.Bundle().LockableMediaFields
+	for _, key := range []string{"media.disc-id", "media.track", "media.brand"} {
+		if !slices.Contains(lockable, key) {
+			t.Errorf("LockableMediaFields = %v, want it to contain %q", lockable, key)
+		}
+	}
+}
+
+// Brand, disc and track are the songbook's disc-order keys: each is a
+// sortable text field labeled in English and French.
+func TestBundleDiscOrderFieldsSort(t *testing.T) {
+	fields := map[string]sdk.FieldSpec{}
+	for _, field := range karaoke.Bundle().MediaFields {
+		fields[field.Name] = field
+	}
+	for _, name := range []string{"brand", "disc-id", "track"} {
+		field, ok := fields[name]
+		if !ok {
+			t.Errorf("media field %q is not declared", name)
+			continue
+		}
+		if field.Type != "text" || !field.Sortable {
+			t.Errorf("media field %q: type %q sortable %v, want sortable text", name, field.Type, field.Sortable)
+		}
+		for _, tag := range []string{"en", "fr"} {
+			if field.Label[tag] == "" {
+				t.Errorf("media field %q has no %s label", name, tag)
+			}
+		}
+	}
+	if got := fields["track"].Label["en"]; got != "Track" {
+		t.Errorf("track label = %q, want Track", got)
+	}
+}
+
+// The track field mirrors the parsed Index ordinal, wherever the disc ID came
+// from, and is absent when no disc names it.
+func TestTrackMirrorsDiscOrdinal(t *testing.T) {
+	cases := []struct {
+		name, path string
+		tags       map[string]string
+		index      int
+		track      string
+	}{
+		{name: "disc and track in the file name", path: "/lib/SC8125-07 - Toto - Africa.mp3", index: 7, track: "07"},
+		{name: "track inside a disc folder", path: "/lib/SC8125/12 - Toto - Rosanna.mp3", index: 12, track: "12"},
+		{name: "album and track tags", path: "/lib/Toto - Hold the Line.mp3",
+			tags: map[string]string{"album": "SF 001", "track": "5/12"}, index: 5, track: "05"},
+		{name: "a track number without a disc", path: "/lib/03 - Toto - Africa.mp3"},
+	}
+	parser := karaoke.New()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			probe := sdk.ParseProbe{Tags: c.tags}
+			media, ok := parser.Parse(c.path, probe)
+			if !ok {
+				t.Fatal("Parse ok = false")
+			}
+			track := fieldMap(parser.ParseMediaFields(c.path, probe))["track"]
+			if media.Index != c.index || track != c.track {
+				t.Fatalf("Index %d track %q, want %d %q", media.Index, track, c.index, c.track)
+			}
+		})
+	}
+}
+
+// The two-digit track text sorts in disc order: track 2 before track 10.
+func TestTrackTextSortsInDiscOrder(t *testing.T) {
+	parser := karaoke.New()
+	var tracks []string
+	for _, name := range []string{"SC8125-10 - A - Ten.mp3", "SC8125-02 - B - Two.mp3", "SC8125-1 - C - One.mp3"} {
+		tracks = append(tracks, fieldMap(parser.ParseMediaFields("/lib/"+name, sdk.ParseProbe{}))["track"])
+	}
+	sort.Strings(tracks)
+	if want := []string{"01", "02", "10"}; !slices.Equal(tracks, want) {
+		t.Fatalf("sorted tracks = %v, want %v", tracks, want)
+	}
+}

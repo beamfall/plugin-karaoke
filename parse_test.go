@@ -38,7 +38,7 @@ func TestParseMediaFields(t *testing.T) {
 		{
 			name: "MP3+G with upper-case .CDG and a known label",
 			path: filepath.Join(dir, "SC8125-03 - Toto - Africa.mp3"),
-			want: map[string]string{"artist": "Toto", "disc-id": "SC8125", "brand": "Sound Choice", "lyrics-sync": karaoke.SyncGraphics},
+			want: map[string]string{"artist": "Toto", "disc-id": "SC8125", "track": "03", "brand": "Sound Choice", "lyrics-sync": karaoke.SyncGraphics},
 		},
 		{
 			name: "UltraStar duet: header metadata and singers",
@@ -59,7 +59,7 @@ func TestParseMediaFields(t *testing.T) {
 				"language": "en", "genre": "Pop",
 				"lyrics-eng": "[00:01.00]Don't go breaking my heart",
 			}},
-			want: map[string]string{"artist": "Elton John & Kiki Dee", "disc-id": "ZZK123", "language": "en",
+			want: map[string]string{"artist": "Elton John & Kiki Dee", "disc-id": "ZZK123", "track": "01", "language": "en",
 				"genre": "Pop", "singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncLine},
 		},
 		{
