@@ -54,13 +54,12 @@ func ParseUltraStar(data []byte) (UltraStar, error) {
 	// The whole file decides its encoding once. Header names are ASCII, so
 	// #VERSION and #ENCODING are read from the raw bytes first and steer the
 	// decode: only an unversioned file may declare a legacy code page.
-	rawTags, _ := ultraStarHeaders(strings.Split(string(data), "\n"))
+	rawTags, _ := ultraStarHeaders(string(data))
 	declared := ""
 	if strings.TrimSpace(rawTags["VERSION"]) == "" || strings.HasPrefix(strings.TrimSpace(rawTags["VERSION"]), "0") {
 		declared = rawTags["ENCODING"]
 	}
-	lines := strings.Split(strings.ReplaceAll(decodeText(data, declared), "\r\n", "\n"), "\n")
-	headerTags, body := ultraStarHeaders(lines)
+	headerTags, body := ultraStarHeaders(decodeText(data, declared))
 	if headerTags["TITLE"] == "" {
 		return UltraStar{}, ErrNotUltraStar
 	}
@@ -85,7 +84,7 @@ func ParseUltraStar(data []byte) (UltraStar, error) {
 	gapMS, _ := ultraStarNumber(headerTags["GAP"])
 	relative := !versioned && strings.EqualFold(headerTags["RELATIVE"], "yes")
 
-	notes, duet := readUltraStarNotes(lines[body:], relative)
+	notes, duet := readUltraStarNotes(body, relative)
 	toTime := func(beat int64) time.Duration {
 		ms := gapMS + float64(beat)*60_000/(bpm*4)
 		if ms < 0 || math.IsNaN(ms) {
@@ -154,18 +153,22 @@ func ParseUltraStar(data []byte) (UltraStar, error) {
 }
 
 // ultraStarHeaders reads the leading "#NAME:value" lines (first value wins,
-// names upper-cased) and returns them with the index of the first body line.
-func ultraStarHeaders(lines []string) (map[string]string, int) {
+// names upper-cased) and returns them with the remaining body, starting at
+// its first line.
+func ultraStarHeaders(body string) (map[string]string, string) {
 	tags := map[string]string{}
-	for index, line := range lines {
+	for body != "" {
+		line, rest, _ := strings.Cut(body, "\n")
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
+			body = rest
 			continue
 		}
 		tag, ok := strings.CutPrefix(trimmed, "#")
 		if !ok {
-			return tags, index
+			return tags, body
 		}
+		body = rest
 		name, value, ok := strings.Cut(tag, ":")
 		if !ok {
 			continue
@@ -175,7 +178,7 @@ func ultraStarHeaders(lines []string) (map[string]string, int) {
 			tags[key] = strings.TrimSpace(value)
 		}
 	}
-	return tags, len(lines)
+	return tags, ""
 }
 
 type ultraStarNote struct {
@@ -189,7 +192,7 @@ type ultraStarNote struct {
 
 // readUltraStarNotes reads the body: notes, line breaks ("- beat [beat]"),
 // voice switches ("P1", "P2", "P3" = both, also "P 1"), up to "E".
-func readUltraStarNotes(lines []string, relative bool) ([]ultraStarNote, bool) {
+func readUltraStarNotes(body string, relative bool) ([]ultraStarNote, bool) {
 	var (
 		notes        []ultraStarNote
 		offset       int64
@@ -197,7 +200,7 @@ func readUltraStarNotes(lines []string, relative bool) ([]ultraStarNote, bool) {
 		singer       = SingerOne
 		duet         bool
 	)
-	for _, line := range lines {
+	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimRight(strings.TrimLeft(line, " \t"), "\r")
 		if line == "" {
 			continue

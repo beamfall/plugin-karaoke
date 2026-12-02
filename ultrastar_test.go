@@ -2,10 +2,41 @@ package karaoke
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func BenchmarkParseUltraStarCRLF(b *testing.B) {
+	const lines = 1000
+	var sidecar strings.Builder
+	sidecar.WriteString("#TITLE:Example\r\n#BPM:90\r\n")
+	for i := range lines {
+		fmt.Fprintf(&sidecar, ": %d 2 0 A\r\n: %d 2 0  word\r\n- %d\r\n", i*8, i*8+2, i*8+4)
+	}
+	sidecar.WriteString("E\r\n")
+	data := []byte(sidecar.String())
+	b.ReportAllocs()
+	for b.Loop() {
+		song, err := ParseUltraStar(data)
+		if err != nil || len(song.Lyrics.Lines) != lines {
+			b.Fatalf("got %d lyric lines, error %v", len(song.Lyrics.Lines), err)
+		}
+	}
+}
+
+func TestParseUltraStarCRLFMatchesLF(t *testing.T) {
+	const fixture = "#TITLE:Example\n#BPM:90\n\nP1\n: 0 2 0 A\n: 2 2 0  word \n- 4\nP2\n: 8 2 3 Answer\nE"
+	want, err := ParseUltraStar([]byte(fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseUltraStar([]byte(strings.ReplaceAll(fixture, "\n", "\r\n")))
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("CRLF output = %+v, error = %v; want %+v", got, err, want)
+	}
+}
 
 func TestParseUltraStarSolo(t *testing.T) {
 	song, err := ParseUltraStar([]byte("#TITLE:Twinkle\n#ARTIST:Traditional\n#LANGUAGE:English\n" +

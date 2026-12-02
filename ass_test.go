@@ -68,6 +68,23 @@ func TestRenderASSLineTimedAndRows(t *testing.T) {
 	}
 }
 
+func TestRenderASSKeepsOccupiedRowsUntilTheirCurrentLineEnds(t *testing.T) {
+	lyrics := Lyrics{Sync: SyncLine, Lines: []LyricLine{
+		{Start: ms(2000), End: ms(12000), Text: "First"},
+		{Start: ms(3000), End: ms(5000), Text: "Second"},
+		{Start: ms(4000), End: ms(6000), Text: "Fully overlapped"},
+		{Start: ms(5000), End: ms(8000), Text: "Fourth"},
+		{Start: ms(7000), End: ms(13000), Text: "Fifth"},
+	}}
+	got := dialogues(RenderASS(lyrics))
+	if len(got) != 4 {
+		t.Fatalf("dialogues = %v, want four visible lines", got)
+	}
+	if want := `Dialogue: 0,0:00:12.00,0:00:13.00,One,,0,0,330,,{\k0}{\k100}Fifth`; got[3] != want {
+		t.Errorf("last line = %q, want %q", got[3], want)
+	}
+}
+
 func TestAssTime(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		0:                                    "0:00:00.00",
@@ -75,6 +92,7 @@ func TestAssTime(t *testing.T) {
 		ms(1235):                             "0:00:01.24",
 		time.Hour + 2*time.Minute + ms(3040): "1:02:03.04",
 		-time.Second:                         "0:00:00.00",
+		time.Duration(1<<63 - 1):             "2562047:47:16.85",
 	} {
 		if got := assTime(d); got != want {
 			t.Errorf("assTime(%v) = %s, want %s", d, got, want)
