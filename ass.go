@@ -65,6 +65,10 @@ func RenderASS(l Lyrics) string {
 		row := i % 2
 		show := max(line.Start-assLead, rowFree[row], 0)
 		end := max(line.End, line.Start)
+		if show >= end {
+			// An earlier line still owns this row for the whole interval.
+			continue
+		}
 		rowFree[row] = end
 		margin := assUpperRowMargin
 		if row == 1 {
@@ -127,5 +131,6 @@ func centis(d time.Duration) int64 {
 	if d <= 0 {
 		return 0
 	}
-	return int64((d + 5*time.Millisecond) / (10 * time.Millisecond))
+	const step = 10 * time.Millisecond
+	return int64(d/step + (d%step+step/2)/step)
 }
