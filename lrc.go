@@ -1,6 +1,7 @@
 package karaoke
 
 import (
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,20 @@ type LRC struct {
 	WordTimed bool
 	Lyrics    Lyrics
 }
+
+const (
+	// maxLRCSyllables bounds the syllables ParseLRC expands, repeats included.
+	// A real LRC is a few KiB; a 1 MiB file holds under 100,000 word tags, so
+	// this leaves room for several repeats of even a file that large.
+	maxLRCSyllables = 1 << 19
+	// maxLRCOffsetMS bounds the [offset:] tag, in milliseconds. It matches the
+	// largest timestamp lrcTimestamp accepts (100,000 minutes).
+	maxLRCOffsetMS = 100_000 * 60 * 1000
+)
+
+// errLRCTooLarge reports an LRC whose repeated timestamps would expand into
+// more syllables than maxLRCSyllables.
+var errLRCTooLarge = errors.New("karaoke: LRC expands past the syllable limit")
 
 // ParseLRC reads an LRC file: plain, line-timed LRC and the enhanced form with
 // <mm:ss.xx> tags before each word. Conventions honored:
@@ -74,7 +89,9 @@ func ParseLRC(data []byte) (LRC, error) {
 	offset := time.Duration(0)
 	if raw := strings.TrimSpace(tags["offset"]); raw != "" {
 		if ms, err := strconv.Atoi(strings.TrimPrefix(raw, "+")); err == nil {
-			offset = time.Duration(ms) * time.Millisecond
+			// Clamp before converting: a huge tag would overflow the Duration
+			// and wrap to an unrelated, possibly negative shift.
+			offset = time.Duration(max(min(ms, maxLRCOffsetMS), -maxLRCOffsetMS)) * time.Millisecond
 		}
 	}
 	shift := func(at time.Duration) time.Duration { return max(at-offset, 0) }
@@ -90,7 +107,14 @@ func ParseLRC(data []byte) (LRC, error) {
 		words   []rawSyllable
 	}
 	var lines []timedLine
+	expanded := 0
 	for _, e := range entries {
+		// A line sung at many timestamps repeats all of its words at each, so
+		// a small file of N stamps and M word tags would build N*M syllables.
+		expanded += len(e.stamps) * len(e.segments)
+		if expanded > maxLRCSyllables {
+			return LRC{}, errLRCTooLarge
+		}
 		for _, segment := range e.segments {
 			wordTimed = wordTimed || segment.timed
 		}
@@ -168,9 +192,14 @@ func lrcSegments(text string) []lrcSegment {
 			return segments
 		}
 		closing += open + 1
+		// A timestamp holds no "<", so only the last "<" before this ">" can
+		// open one: every earlier "<" would span another "<". Testing just that
+		// one and moving past the ">" keeps the scan linear; retrying each "<"
+		// against the same ">" is quadratic on a line of "<" characters.
+		open = strings.LastIndexByte(current.text[:closing], '<')
 		at, ok := lrcTimestamp(current.text[open+1 : closing])
 		if !ok {
-			search = open + 1
+			search = closing + 1
 			continue
 		}
 		whole := current.text
