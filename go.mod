@@ -3,6 +3,6 @@ module github.com/beamfall/plugin-karaoke
 go 1.27.4
 
 require (
-	github.com/beamfall/plugin-sdk v0.4.16
+	github.com/beamfall/plugin-sdk v0.5.0
 	golang.org/x/text v0.44.0
 )
