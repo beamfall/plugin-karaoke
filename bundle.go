@@ -36,8 +36,9 @@ func Bundle() sdk.Bundle {
 	return sdk.Bundle{
 		ID:          PluginID,
 		Version:     "0.1.0",
-		SDKFloor:    "0.4.7",
-		SDKCeiling:  "0.6.0",
+		SDKFloor:    "0.7.0",
+		SDKCeiling:  "0.7.0",
+		PlayerSpecs: playerSpecs(),
 		DisplayName: sdk.LocaleString{"en": "Karaoke", "fr": "Karaoké"},
 		// A karaoke track is one Media — "Song" is a display label only.
 		MediaLabel:   sdk.LocaleString{"en": "Song", "fr": "Chanson"},
