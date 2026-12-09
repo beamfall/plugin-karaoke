@@ -1,0 +1,5 @@
+# Player Spec
+
+CORE-3871 (ADR-0246): plugin-sdk v0.7.0 adds `Bundle.PlayerSpecs`, so a plugin declares how the player presents its Media instead of each client hardcoding it. Declare the `song-audio` and `song-video` specs: one spec per media class. An audio song (MP3+G, UltraStar, LRC or backing) extends `audio-track`; a karaoke video extends `video`. Both add the key and tempo control, offer the key-tempo option and list `playerspec-option-key-tempo` in `requiredCapabilities`, and carry the lyrics control and tab. Every spec has `schemaVersion` 1 and an explicit `requiredCapabilities`.
+
+Non-goals: change kinds, layouts, scrapers or parsing; set an items label (the items tab takes its title from the child kind's display label). Evidence: package tests (including `RunBundleConformance` and a test pinning the spec IDs with zero validator diagnostics), gofmt, lint and strict specs against plugin-sdk v0.7.0. Rollback: remove the specs; core falls back to the host preset for the media class.
