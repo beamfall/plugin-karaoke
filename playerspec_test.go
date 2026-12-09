@@ -3,6 +3,7 @@ package karaoke_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	karaoke "github.com/beamfall/plugin-karaoke"
@@ -25,6 +26,9 @@ func TestBundlePlayerSpecs(t *testing.T) {
 	for _, spec := range b.PlayerSpecs {
 		if spec.SchemaVersion != sdk.PlayerSpecSchemaVersion {
 			t.Errorf("spec %q schemaVersion = %d, want %d", spec.ID, spec.SchemaVersion, sdk.PlayerSpecSchemaVersion)
+		}
+		if !slices.Contains(spec.RequiredCapabilities, "playerspec-option-key-tempo") {
+			t.Errorf("spec %q requiredCapabilities = %v, want playerspec-option-key-tempo", spec.ID, spec.RequiredCapabilities)
 		}
 		raw, err := json.Marshal(spec)
 		if err != nil {

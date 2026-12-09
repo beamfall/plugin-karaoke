@@ -7,12 +7,12 @@ This plugin SHALL declare Player Specs (`song-audio` and `song-video`) with `sch
 #### Scenario: Sing to an audio song
 
 - **WHEN** a client resolves the Player Spec for an audio karaoke song
-- **THEN** the player offers the key and tempo control and the lyrics control and tab
+- **THEN** the player offers the key and tempo control, and the lyrics control and tab when the song has lyrics
 
 #### Scenario: Sing to a karaoke video
 
 - **WHEN** a client resolves the Player Spec for a karaoke video
-- **THEN** the player uses the video stage and offers the key and tempo control and the lyrics control and tab
+- **THEN** the player uses the video stage and offers the key and tempo control, and the lyrics control and tab when the song has lyrics
 
 #### Scenario: Client without key and tempo
 
