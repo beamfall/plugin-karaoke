@@ -48,6 +48,23 @@ func TestBundleDiscOrderFieldsSort(t *testing.T) {
 	}
 }
 
+// The bundle validates and declares the multi-field Disc order sort over the
+// brand, disc and track fields, in that key order.
+func TestBundleDeclaresDiscOrderSort(t *testing.T) {
+	bundle := karaoke.Bundle()
+	if err := sdk.ValidateBundle(bundle); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	if len(bundle.MediaSorts) != 1 {
+		t.Fatalf("MediaSorts = %v, want exactly disc-order", bundle.MediaSorts)
+	}
+	got := bundle.MediaSorts[0]
+	if got.Name != "disc-order" || got.Label["en"] != "Disc order" ||
+		!slices.Equal(got.Fields, []string{"brand", "disc-id", "track"}) {
+		t.Errorf("media sort = %+v, want disc-order / Disc order / brand, disc-id, track", got)
+	}
+}
+
 // The track field mirrors the parsed Index ordinal, wherever the disc ID came
 // from, and is absent when no disc names it.
 func TestTrackMirrorsDiscOrdinal(t *testing.T) {
