@@ -25,6 +25,9 @@ run_fast_gate() {
   echo "== golangci-lint =="
   golangci-lint run ./...
 
+  echo "== workflow least-authority policy (CORE-0502) =="
+  python3 -I .github/workflows/workflow_policy.py
+
   echo "ALL GATES GREEN"
 }
 
