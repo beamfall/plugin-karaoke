@@ -33,6 +33,7 @@ const PerformanceEventKind = "karaoke-performance"
 // Bundle returns the Karaoke plugin's declarative contribution.
 func Bundle() sdk.Bundle {
 	resume := false
+	libraryIcon := "mic"
 	return sdk.Bundle{
 		ID:          PluginID,
 		Version:     "0.1.0",
@@ -59,7 +60,21 @@ func Bundle() sdk.Bundle {
 			SelectPlays: true,
 		},
 		// A karaoke Library and its artless songs show a microphone.
-		LibraryDefaults: sdk.LibraryDefaults{Icon: "mic"},
+		LibraryDefaults: sdk.LibraryDefaults{Icon: libraryIcon},
+		LibraryTypes: []sdk.LibraryTypeSpec{{
+			ID:          PluginID,
+			DisplayName: sdk.LocaleString{"en": "Karaoke", "fr": "Karaoké"},
+			Description: sdk.LocaleString{
+				"en": "Sing-along tracks with on-screen lyrics.",
+				"fr": "Des morceaux à chanter avec les paroles à l'écran.",
+			},
+			Icon:  libraryIcon,
+			Group: sdk.LibraryGroupLocal,
+			Setup: sdk.LibrarySetupSpec{
+				Kind:    sdk.LibrarySetupFolder,
+				Folders: sdk.LibraryFolderRange{Min: 1},
+			},
+		}},
 		// Karaoke offers core's party session and names its parts: singers
 		// take turns with songs on the stage screen.
 		FeatureEligibility: []string{sdk.FeatureParty},

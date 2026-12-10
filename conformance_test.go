@@ -197,3 +197,36 @@ func TestBundlePartyTermsEnglishAndFrench(t *testing.T) {
 		t.Errorf("PartyTerms.Participant[en] = %q, want Singer", got)
 	}
 }
+
+// Karaoke declares its single local folder library type (ADR-0248).
+func TestBundleDeclaresLibraryTypes(t *testing.T) {
+	bundle := karaoke.Bundle()
+	if err := sdk.ValidateBundle(bundle); err != nil {
+		t.Fatalf("ValidateBundle failed: %v", err)
+	}
+	spec, ok := sdk.LibraryTypeByID(bundle, karaoke.PluginID)
+	if !ok {
+		t.Fatalf("LibraryTypeByID(%q) not found", karaoke.PluginID)
+	}
+	if spec.Icon != bundle.LibraryDefaults.Icon {
+		t.Errorf("Icon = %q, want %q", spec.Icon, bundle.LibraryDefaults.Icon)
+	}
+	if spec.Group != sdk.LibraryGroupLocal {
+		t.Errorf("Group = %q, want %q", spec.Group, sdk.LibraryGroupLocal)
+	}
+	if spec.Setup.Kind != sdk.LibrarySetupFolder {
+		t.Errorf("Setup.Kind = %q, want %q", spec.Setup.Kind, sdk.LibrarySetupFolder)
+	}
+	wantFolders := sdk.LibraryFolderRange{Min: 1, Max: 0}
+	if spec.Setup.Folders != wantFolders {
+		t.Errorf("Setup.Folders = %+v, want %+v", spec.Setup.Folders, wantFolders)
+	}
+	for _, tag := range []string{"en", "fr"} {
+		if spec.DisplayName[tag] == "" {
+			t.Errorf("DisplayName[%q] is empty", tag)
+		}
+		if spec.Description[tag] == "" {
+			t.Errorf("Description[%q] is empty", tag)
+		}
+	}
+}
