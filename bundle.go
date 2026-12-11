@@ -125,7 +125,7 @@ func Bundle() sdk.Bundle {
 		},
 		// Disc order walks a KJ's printed songbook: label, then disc, then track.
 		MediaSorts: []sdk.MediaSortSpec{{Name: "disc-order",
-			Label:  sdk.LocaleString{"en": "Disc order"},
+			Label:  sdk.LocaleString{"en": "Disc order", "fr": "Ordre des disques"},
 			Fields: []string{"brand", "disc-id", "track"}}},
 		// An operator's edit to any of these outranks the file name on every
 		// rescan: a mislabeled disc, track or brand is fixed once.

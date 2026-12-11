@@ -60,6 +60,7 @@ func TestBundleDeclaresDiscOrderSort(t *testing.T) {
 	}
 	got := bundle.MediaSorts[0]
 	if got.Name != "disc-order" || got.Label["en"] != "Disc order" ||
+		got.Label["fr"] != "Ordre des disques" ||
 		!slices.Equal(got.Fields, []string{"brand", "disc-id", "track"}) {
 		t.Errorf("media sort = %+v, want disc-order / Disc order / brand, disc-id, track", got)
 	}

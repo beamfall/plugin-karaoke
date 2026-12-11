@@ -29,3 +29,13 @@ The bundle SHALL declare `brand` sortable and list `media.brand` in `LockableMed
 
 - **WHEN** an operator edits a song's brand
 - **THEN** the field is lockable, so a rescan keeps the operator's value
+
+### Requirement: Disc order sort
+
+The bundle SHALL declare a Media sort `disc-order`, labeled "Disc order" / "Ordre des disques", whose
+keys are `brand`, `disc-id` and `track` in that order, and the bundle SHALL pass `ValidateBundle`.
+
+#### Scenario: Library sorted by Disc order
+
+- **WHEN** a client sorts a karaoke library by `disc-order`
+- **THEN** songs order by brand, then disc ID, then track

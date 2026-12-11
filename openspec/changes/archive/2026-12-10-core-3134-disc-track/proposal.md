@@ -13,17 +13,20 @@ song loses the fix to the next rescan, and no client can sort or edit the track 
 - `media.track` and `media.brand` join `LockableMediaFields`: an operator edit (written at the
   manual tier by core) outranks the file name on every rescan.
 - `brand` becomes sortable, so brand, disc ID and track are all sortable keys.
+- The bundle declares a "Disc order" Media sort (`disc-order`: brand, disc ID, track), landed under
+  CORE-3812 once plugin-sdk v0.7.6 added `Bundle.MediaSorts`.
 
 ## Non-goals
 
-- A declared "Disc order" sort (brand, disc ID, track). Neither plugin-sdk nor core can express a
-  multi-field sort yet; CORE-3812 adds the vocabulary and core support, then this bundle declares it.
 - Renaming files. Beamfall never rewrites file names.
 
 ## Failure modes
 
 - A song with no disc ID has no track field, as it has no Index ordinal.
 - An older core ignores the lock list entries it does not know; the fields still parse.
+- An operator edit to `media.track` is a manual-tier field value; core does not yet copy it into
+  the operator ordinal (or an operator ordinal into `media.track`), so the two can differ after an
+  edit. The Disc order sort reads the field, so the songbook follows the operator's value.
 
 ## Acceptance evidence
 

@@ -38,8 +38,9 @@ It is free and open source under [AGPL-3.0](LICENSE).
 - Artist, disc ID, label (Sound Choice, Sunfly, Chartbuster and
   other well-known prefixes), language, genre, guide vocals, duets and lyric sync are all fields
   you can filter, and artist and disc ID are searchable and sortable. Label, disc ID and track
-  sort too, and a correction you make to the title, artist, label, disc ID, track or language is
-  locked, so a rescan never undoes it.
+  sort too, and the Disc order sort lists a library by label, then disc, then track, the way a
+  printed songbook does. A correction you make to the title, artist, label, disc ID, track or
+  language is locked, so a rescan never undoes it.
 - The home screen has Recently Sung, Crowd Favorites, Recently Added, Surprise
   Me, Duets, a format filter and the full Songbook.
 - Songs always start from the beginning, even videos, and clients can record a
