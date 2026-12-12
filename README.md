@@ -9,7 +9,7 @@ UltraStar songs and LRC tracks, and Karaoke works out what each song is, who it 
 words should light up on screen. It works offline, needs no configuration, and calls no outside
 service.
 
-It is free and open source under [AGPL-3.0](LICENSE).
+It is free and open source under [AGPL-3.0-only](LICENSE).
 
 ## Features
 
