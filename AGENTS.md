@@ -1,8 +1,16 @@
-# AGENTS.md
+# AGENTS.md — Beamfall Karaoke
+
+Offline karaoke plugin for Beamfall Core. Keep song detection and timed lyrics local.
+In the Beamfall workspace, follow `../DOCUMENTATION-GOVERNANCE.md` before adding,
+moving or archiving docs.
+
+Run `go test ./...` for focused development. The default `script/gate.sh` checks
+formatting, vet, tests with coverage and lint. Run `script/gate.sh race` and
+`script/gate.sh fuzz` separately.
 
 ## Corvint context
 
-Before editing, read `corvint context "<task>"` or `corvint impact <path>...`; before choosing tests,
+Before editing, read `corvint context --path <path>` or `corvint impact <path>...`; before choosing tests,
 run `corvint affected --base <origin/main sha>`. **Verify:** `script/gate.sh`.
 
 ## Spec-driven changes (OpenSpec)
