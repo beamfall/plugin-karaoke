@@ -112,3 +112,55 @@ func TestTrackTextSortsInDiscOrder(t *testing.T) {
 		t.Fatalf("sorted tracks = %v, want %v", tracks, want)
 	}
 }
+
+func TestBundleHomeRows(t *testing.T) {
+	bundle := karaoke.Bundle()
+	if err := sdk.ValidateBundle(bundle); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	if len(bundle.HomeRows) == 0 || len(bundle.HomeRows) > sdk.MaxHomeRows {
+		t.Fatalf("HomeRows len = %d, want 1..%d", len(bundle.HomeRows), sdk.MaxHomeRows)
+	}
+	suggested := 0
+	for _, row := range bundle.HomeRows {
+		if row.Suggested {
+			suggested++
+		}
+		if row.Title["en"] == "" || row.Title["fr"] == "" {
+			t.Errorf("home row %q missing en/fr title: %v", row.ID, row.Title)
+		}
+	}
+	if suggested == 0 || suggested > sdk.MaxSuggestedHomeRows {
+		t.Errorf("Suggested home rows = %d, want 1..%d", suggested, sdk.MaxSuggestedHomeRows)
+	}
+}
+
+func TestBundleSongDetailLayout(t *testing.T) {
+	bundle := karaoke.Bundle()
+	if err := sdk.ValidateBundle(bundle); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	var detail *sdk.LayoutSpec
+	for i := range bundle.Layouts {
+		if bundle.Layouts[i].Role == "detail" {
+			detail = &bundle.Layouts[i]
+			break
+		}
+	}
+	if detail == nil {
+		t.Fatal("missing detail layout in Bundle.Layouts")
+	}
+	if detail.ID != "song-detail" || detail.Archetype != "item" {
+		t.Errorf("detail layout = {ID:%q Archetype:%q}, want song-detail / item", detail.ID, detail.Archetype)
+	}
+	if len(detail.Sections) == 0 {
+		t.Fatal("detail layout has no sections")
+	}
+	info := detail.Sections[0]
+	if info.Kind != "info" || info.Source.Kind != "entity-media" {
+		t.Errorf("detail info section = %+v, want kind=info source=entity-media", info)
+	}
+	if info.Title["en"] == "" || info.Title["fr"] == "" {
+		t.Errorf("detail info section missing en/fr title: %v", info.Title)
+	}
+}

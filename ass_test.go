@@ -48,6 +48,26 @@ func TestRenderASSWordTimed(t *testing.T) {
 	}
 }
 
+func TestRenderASSMixedTiming(t *testing.T) {
+	lyrics, err := ParseASS([]byte(`[Events]
+Dialogue: 0,0:00:00.00,0:00:02.00,One,,0,0,0,,{\i1}Plain line
+Dialogue: 0,0:00:02.00,0:00:04.00,Two,,0,0,0,,{\kf200}Sung
+Dialogue: 0,0:00:04.00,0:00:06.00,One,,0,0,0,,Plain again`))
+	if err != nil || lyrics.Sync != SyncWord {
+		t.Fatalf("sync=%q err=%v", lyrics.Sync, err)
+	}
+	got := dialogues(RenderASS(lyrics))
+	want := []string{`{\k0}{\k200}Plain line`, `{\k150}{\kf200}Sung`, `{\k150}{\k200}Plain again`}
+	if len(got) != len(want) {
+		t.Fatalf("dialogues = %v", got)
+	}
+	for i, suffix := range want {
+		if !strings.HasSuffix(got[i], suffix) {
+			t.Errorf("dialogue %q should end with %q", got[i], suffix)
+		}
+	}
+}
+
 func TestRenderASSLineTimedAndRows(t *testing.T) {
 	lines := []LyricLine{}
 	for i := range 3 {
@@ -97,5 +117,164 @@ func TestAssTime(t *testing.T) {
 		if got := assTime(d); got != want {
 			t.Errorf("assTime(%v) = %s, want %s", d, got, want)
 		}
+	}
+}
+
+func TestParseASSWordTimedAndDuet(t *testing.T) {
+	doc := `[Script Info]
+Title: Twinkle Star
+; a comment
+!: another comment
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize
+Style: One,Sans,64
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:05.00,0:00:07.00,Both,,0,0,0,,{\k20\kf50}All {\ko30}here, {\K40}now
+Dialogue: 0,0:00:01.50,0:00:04.00,One,,0,0,330,,{\k150}{\kf50}Twin{\k10}{\kf40}kle\Nstar
+Dialogue: 0,0:00:04.00,0:00:05.00,Default,Two,0,0,210,,{\fs40\kf50}Your\hturn
+Dialogue: 0,0:00:04.50,0:00:04.80,One,,0,0,0,,{\k30}
+`
+	lyrics, err := ParseASS([]byte(doc))
+	if err != nil {
+		t.Fatalf("ParseASS: %v", err)
+	}
+	if lyrics.Source != LyricsSourceASS || lyrics.Sync != SyncWord || lyrics.Title != "Twinkle Star" {
+		t.Fatalf("meta = %+v", lyrics)
+	}
+	if len(lyrics.Lines) != 3 {
+		t.Fatalf("len(Lines) = %d, want 3: %+v", len(lyrics.Lines), lyrics.Lines)
+	}
+
+	l0 := lyrics.Lines[0]
+	if l0.Start != ms(3000) || l0.End != ms(4000) || l0.Singer != SingerOne || l0.Text != "Twinkle star" {
+		t.Errorf("line 0 = %+v", l0)
+	}
+	if len(l0.Syllables) != 2 || l0.Syllables[0].Start != ms(3000) || l0.Syllables[0].End != ms(3500) || l0.Syllables[1].Text != "kle star" {
+		t.Errorf("line 0 syllables = %+v", l0.Syllables)
+	}
+
+	l1 := lyrics.Lines[1]
+	if l1.Singer != SingerTwo || l1.Text != "Your turn" || l1.Start != ms(4000) || l1.End != ms(5000) {
+		t.Errorf("line 1 = %+v", l1)
+	}
+
+	l2 := lyrics.Lines[2]
+	if l2.Singer != SingerBoth || l2.Start != ms(5200) || l2.Text != "All here, now" || len(l2.Syllables) != 3 {
+		t.Errorf("line 2 = %+v", l2)
+	}
+}
+
+func TestParseASSBoundsKaraokeToEvent(t *testing.T) {
+	const prefix = "Dialogue: 0,0:00:00.00,0:00:02.00,One,,0,0,0,,"
+	for _, raw := range []string{`{\k1000}Hello`, `{\kf200}Hello{\ko20}late`, `{\K250}Hello{\k10}late`} {
+		lyrics, err := ParseASS([]byte(prefix + raw))
+		if err != nil || len(lyrics.Lines) != 1 {
+			t.Fatalf("%s: %+v, %v", raw, lyrics, err)
+		}
+		line := lyrics.Lines[0]
+		if line.Text != "Hello" || line.End != 2*time.Second || len(line.Syllables) != 1 || line.Syllables[0].End != line.End {
+			t.Errorf("%s: %+v", raw, line)
+		}
+	}
+	if _, err := ParseASS([]byte(prefix + `{\k300}{\k50}late`)); err != ErrNoLyrics {
+		t.Errorf("expired event: %v", err)
+	}
+}
+
+func TestParseASSCumulativeDurationOverflow(t *testing.T) {
+	raw := `Dialogue: 0,2000000:00:00.00,2000000:00:02.00,One,,0,0,0,,{\k100}ok` +
+		strings.Repeat(`{\k10000000}`, 21000) + "late"
+	lyrics, err := ParseASS([]byte(raw))
+	if err != nil || len(lyrics.Lines) != 1 {
+		t.Fatalf("lines=%d err=%v", len(lyrics.Lines), err)
+	}
+	line := lyrics.Lines[0]
+	if line.Start != 2000000*time.Hour || line.End != line.Start+2*time.Second || line.Text != "ok" || len(line.Syllables) != 1 {
+		t.Fatalf("unexpected timeline: %+v", line)
+	}
+}
+
+func TestParseASSLineTimedAndSSA(t *testing.T) {
+	ssa := `[Script Info]
+ScriptType: v4.00
+
+[V4 Styles]
+Format: Name, Fontname
+
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: Marked=0,0:00:01.5,0:00:03.250,Default,,0,0,0,,Plain line, with comma
+Dialogue: Marked=0,0:00:04.00,0:00:03.00,Default,,0,0,0,,Clamped end
+`
+	lyrics, err := ParseASS([]byte(ssa))
+	if err != nil {
+		t.Fatalf("ParseASS: %v", err)
+	}
+	if lyrics.Sync != SyncLine || lyrics.Source != LyricsSourceASS {
+		t.Fatalf("sync/source = %q/%q", lyrics.Sync, lyrics.Source)
+	}
+	if len(lyrics.Lines) != 2 {
+		t.Fatalf("len(Lines) = %d", len(lyrics.Lines))
+	}
+	if lyrics.Lines[0].Start != ms(1500) || lyrics.Lines[0].End != ms(3250) || lyrics.Lines[0].Text != "Plain line, with comma" {
+		t.Errorf("line 0 = %+v", lyrics.Lines[0])
+	}
+	if lyrics.Lines[1].End != lyrics.Lines[1].Start {
+		t.Errorf("line 1 end not clamped: %+v", lyrics.Lines[1])
+	}
+}
+
+func TestParseASSErrorsAndEdgeCases(t *testing.T) {
+	for _, bad := range []string{
+		"",
+		"[Script Info]\nTitle: Empty\n",
+		"[Events]\nDialogue: 0,bad,0:00:01.00,One,,0,0,0,,hi\n",
+		"[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,One,,0,0,0,,   \n",
+		"[Events]\nDialogue: 0,0:00:01.00\n",
+		"[Events]\nFormat: Layer, Text\nDialogue: 0,no times\n",
+	} {
+		if _, err := ParseASS([]byte(bad)); err != ErrNoLyrics {
+			t.Errorf("ParseASS(%q) err = %v, want ErrNoLyrics", bad, err)
+		}
+	}
+
+	// Text before \k, unclosed {, negative/huge \k, default format without Format: line.
+	edge := "Dialogue: 0,0:00:01.00,0:00:03.00,One,,0,0,0,,Pre {unclosed {\\k-5}a{\\k99999999999999999999}b"
+	lyrics, err := ParseASS([]byte(edge))
+	if err != nil {
+		t.Fatalf("ParseASS edge: %v", err)
+	}
+	if len(lyrics.Lines) != 1 || len(lyrics.Lines[0].Syllables) != 3 {
+		t.Fatalf("edge lines = %+v", lyrics.Lines)
+	}
+}
+
+func TestParseASSDrawingModeAndUnmatchedBraces(t *testing.T) {
+	doc := `[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:02.00,One,,0,0,0,,{\p1}m 0 0 l 100 0 100 100 0 100{\p0}
+Dialogue: 0,0:00:02.00,0:00:03.00,One,,0,0,0,,{\pos(10,20)}Hello{\p2}m 0 0 l 10 10{\p0} world
+Dialogue: 0,0:00:03.00,0:00:04.00,One,,0,0,0,,{\p1}m 0 0
+`
+	lyrics, err := ParseASS([]byte(doc))
+	if err != nil {
+		t.Fatalf("ParseASS: %v", err)
+	}
+	if len(lyrics.Lines) != 1 || lyrics.Lines[0].Text != "Hello world" {
+		t.Fatalf("lines = %+v, want single line %q", lyrics.Lines, "Hello world")
+	}
+
+	// Many unmatched '{' characters must stay linear and not stall parsing.
+	braces := strings.Repeat("{", 10000) + "hi"
+	start := time.Now()
+	syllables, hasKaraoke := parseASSText(braces, 0, time.Second)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("parseASSText with 10k unmatched braces took %v", elapsed)
+	}
+	if hasKaraoke || len(syllables) != 1 || syllables[0].Text != braces {
+		t.Fatalf("parseASSText unmatched braces = %+v, %v", syllables, hasKaraoke)
 	}
 }

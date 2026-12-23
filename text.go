@@ -3,24 +3,26 @@ package karaoke
 import (
 	"bytes"
 	"strings"
+	stdunicode "unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/encoding/unicode"
 )
 
 // decodeText turns a sidecar's bytes into UTF-8 text. Karaoke sidecars are
 // often old and not Unicode, so it honors a byte-order mark (UTF-8 or
 // UTF-16), keeps valid UTF-8 as is, and otherwise reads the bytes in the
-// declared legacy code page, defaulting to Windows-1252 — the code page the
-// bulk of legacy LRC and UltraStar files were written in. Double-byte East
-// Asian legacy encodings (Shift-JIS, GBK, Big5) are not detected; such a file
-// decodes as Windows-1252 mojibake rather than failing.
+// declared legacy code page. When no legacy encoding is declared, it tries
+// Shift-JIS, Big5, and GBK before falling back to Windows-1252.
 func decodeText(data []byte, declared string) string {
 	switch {
 	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
-		return strings.ToValidUTF8(string(data[3:]), "�")
+		return strings.ToValidUTF8(string(data[3:]), "")
 	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}), bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
 		decoded, err := unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewDecoder().Bytes(data)
 		if err == nil {
@@ -30,24 +32,110 @@ func decodeText(data []byte, declared string) string {
 	if utf8.Valid(data) {
 		return string(data)
 	}
-	decoded, err := legacyEncoding(declared).NewDecoder().Bytes(data)
+	if enc := legacyEncoding(declared); enc != nil {
+		if decoded, err := enc.NewDecoder().Bytes(data); err == nil {
+			return string(decoded)
+		}
+	} else if s, ok := detectCJK(data); ok {
+		return s
+	}
+	decoded, err := charmap.Windows1252.NewDecoder().Bytes(data)
 	if err != nil {
-		return strings.ToValidUTF8(string(data), "�")
+		return strings.ToValidUTF8(string(data), "")
 	}
 	return string(decoded)
 }
 
-// legacyEncoding maps an UltraStar #ENCODING value to a decoder. Unknown or
-// absent declarations fall back to Windows-1252.
+// legacyEncoding maps an UltraStar #ENCODING value to a decoder, or nil when
+// absent or unrecognized.
 func legacyEncoding(declared string) encoding.Encoding {
 	switch strings.ToUpper(strings.NewReplacer("-", "", " ", "", "_", "").Replace(declared)) {
 	case "CP1250", "WINDOWS1250":
 		return charmap.Windows1250
 	case "CP1251", "WINDOWS1251":
 		return charmap.Windows1251
+	case "CP1252", "WINDOWS1252":
+		return charmap.Windows1252
 	case "LATIN1", "ISO88591":
 		return charmap.ISO8859_1
+	case "SHIFTJIS", "SJIS", "CP932", "WINDOWS932", "WINDOWS31J", "MSKANJI":
+		return japanese.ShiftJIS
+	case "GBK", "CP936", "WINDOWS936", "GB2312":
+		return simplifiedchinese.GBK
+	case "GB18030":
+		return simplifiedchinese.GB18030
+	case "BIG5", "CP950", "WINDOWS950":
+		return traditionalchinese.Big5
 	default:
-		return charmap.Windows1252
+		return nil
 	}
+}
+
+// detectCJK attempts Shift-JIS, GBK, and Big5 decoding for undeclared legacy
+// files, requiring a clean decode and at least two CJK characters beyond
+// those that could be Windows-1252 words.
+func detectCJK(data []byte) (string, bool) {
+	var best string
+	bestCount := 1 // Require at least two characters; prefer GBK on a Chinese tie.
+	for _, enc := range []encoding.Encoding{
+		japanese.ShiftJIS,
+		simplifiedchinese.GBK,
+		traditionalchinese.Big5,
+	} {
+		decoded, err := enc.NewDecoder().Bytes(data)
+		if err != nil {
+			continue
+		}
+		s := string(decoded)
+		if strings.ContainsRune(s, utf8.RuneError) {
+			continue
+		}
+		cjk := 0
+		for _, r := range s {
+			// Kana are evidence for Japanese only. GBK maps common Big5
+			// pairs to kana (e.g. 中文 becomes いゅ).
+			if stdunicode.Is(stdunicode.Han, r) || (enc == japanese.ShiftJIS && r < 0xFF00 &&
+				stdunicode.In(r, stdunicode.Hiragana, stdunicode.Katakana)) {
+				cjk++
+			}
+		}
+		// Discount each ambiguous pair once, wherever it occurs. For example,
+		// A痴 can look like A’s, but 東京 still supports Shift-JIS on either side.
+		cjk -= ambiguousPairs(data, enc == japanese.ShiftJIS)
+		if cjk > bestCount {
+			if enc == japanese.ShiftJIS {
+				return s, true
+			}
+			best, bestCount = s, cjk
+		}
+	}
+	return best, best != ""
+}
+
+// ambiguousPairs walks character boundaries in a clean legacy decode. A trail
+// byte that looks like a letter is not the start of a Western word.
+func ambiguousPairs(data []byte, shiftJIS bool) int {
+	count := 0
+	previousLetter := false
+	for i := 0; i+1 < len(data); {
+		b := data[i]
+		// GBK and Shift-JIS also accept 80 as a single byte.
+		if b <= 0x80 || (shiftJIS && b >= 0xA1 && b <= 0xDF) {
+			previousLetter = isASCIILetter(b)
+			i++
+			continue
+		}
+		// Accents can start a word (ça) or occur within it (très).
+		// A smart apostrophe inside a word can also mimic a pair (It’s).
+		if isASCIILetter(data[i+1]) && (b >= 0xC0 || (b == 0x92 && previousLetter)) {
+			count++
+		}
+		previousLetter = false
+		i += 2
+	}
+	return count
+}
+
+func isASCIILetter(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }

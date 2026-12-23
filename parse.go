@@ -58,7 +58,7 @@ var videoExtensions = map[string]bool{
 }
 
 // sidecarExtensions are never songs themselves.
-var sidecarExtensions = map[string]bool{extCDG: true, extLRC: true, extTXT: true}
+var sidecarExtensions = map[string]bool{extCDG: true, extLRC: true, extTXT: true, extASS: true, extSSA: true}
 
 // knownBrands maps the disc-ID prefixes of widely distributed karaoke labels
 // to the label name. An unknown prefix still yields a disc-id, just no brand.
@@ -93,8 +93,9 @@ var (
 type song struct {
 	title, artist, discID, brand string
 	class, sync, language, genre string
-	vocals, singers              string
+	vocals, singers, key         string
 	track, year                  int
+	bpm                          float64
 	// lyrics is the text timeline for the ultrastar and lrc classes.
 	lyrics *Lyrics
 	// graphicsPath is the .cdg sidecar for the cdg class.
@@ -119,8 +120,8 @@ func (p *Parser) Parse(path string, probe sdk.ParseProbe) (sdk.ParsedMedia, bool
 }
 
 // ParseMediaFields derives the karaoke text Media fields declared in the
-// bundle: artist, disc-id, track, brand, language, genre, vocals, singers, and
-// lyrics-sync.
+// bundle: artist, disc-id, track, brand, language, genre, vocals, singers,
+// lyrics-sync, bpm, year, and key.
 func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.ParsedTextField {
 	s, ok := analyze(path, probe)
 	if !ok {
@@ -143,6 +144,17 @@ func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.Parse
 	add("vocals", s.vocals)
 	add("singers", s.singers)
 	add("lyrics-sync", s.sync)
+	// The SDK stores parsed media fields as text. Pad only the integer
+	// part so fractional tempos retain precision and sort numerically.
+	if s.bpm > 0 && s.bpm < 10000 {
+		value := strconv.FormatFloat(s.bpm, 'f', -1, 64)
+		whole, _, _ := strings.Cut(value, ".")
+		add("bpm", strings.Repeat("0", 4-len(whole))+value)
+	}
+	if s.year > 0 {
+		add("year", strconv.Itoa(s.year))
+	}
+	add("key", s.key)
 	return fields
 }
 
@@ -217,6 +229,15 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 		s.graphicsPath = found.cdgPath
 	case probe.HasVideo && videoExtensions[ext]:
 		s.class, s.sync = ClassVideo, SyncVideo
+	case found.ass != nil:
+		s.class, s.sync = ClassLRC, found.ass.Sync
+		s.lyrics = found.ass
+		for _, line := range s.lyrics.Lines {
+			if line.Singer == SingerTwo || line.Singer == SingerBoth {
+				s.singers = SingersDuet
+				break
+			}
+		}
 	case lrc != nil:
 		s.class, s.sync = ClassLRC, lrc.Lyrics.Sync
 		s.lyrics = &lrc.Lyrics
@@ -229,13 +250,17 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 
 	if us := found.ultraStar; us != nil {
 		s.title, s.artist = us.Title, us.Artist
-		s.language, s.genre, s.year = us.Language, us.Genre, us.Year
+		s.language, s.genre, s.key, s.year, s.bpm = us.Language, us.Genre, us.Key, us.Year, us.BPM
 		if us.Duet {
 			s.singers = SingersDuet
 		}
 	}
 	s.title = firstNonEmpty(s.title, tags["title"])
 	s.artist = firstNonEmpty(s.artist, tags["artist"], tags["album_artist"])
+	if found.ass != nil {
+		s.title = firstNonEmpty(s.title, found.ass.Title)
+		s.artist = firstNonEmpty(s.artist, found.ass.Artist)
+	}
 	if lrc != nil {
 		s.title = firstNonEmpty(s.title, lrc.Title)
 		s.artist = firstNonEmpty(s.artist, lrc.Artist)
@@ -280,8 +305,14 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	if s.year == 0 {
 		s.year = tagYear(firstNonEmpty(tags["date"], tags["year"], tags["originaldate"]))
 	}
+	if s.bpm <= 0 {
+		if bpm, ok := ultraStarNumber(tags["bpm"]); ok && bpm > 0 {
+			s.bpm = bpm
+		}
+	}
 	s.language = firstNonEmpty(s.language, tags["language"], marks.language)
 	s.genre = firstNonEmpty(s.genre, tags["genre"])
+	s.key = firstNonEmpty(s.key, tags["key"], tags["initialkey"], tags["tkey"])
 
 	if s.title == "" {
 		return song{}, false
