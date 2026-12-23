@@ -142,6 +142,16 @@ func TestParseUltraStarLegacyEncoding(t *testing.T) {
 		t.Fatalf("undeclared cp1252 = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
 	}
 
+	// Each E8 72 in "Frère" also forms a valid Shift-JIS pair. Repeating
+	// the word supplies enough apparent Han characters to fool detection.
+	song, err = ParseUltraStar([]byte("#TITLE:Fr\xe8re\n#BPM:100\n: 0 1 0 Fr\xe8re\nE\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song.Title != "Frère" || song.Lyrics.Lines[0].Text != "Frère" {
+		t.Fatalf("repeated cp1252 = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
+	}
+
 	// Shift-JIS (declared and undeclared fallback): "東京" = 93 8c 8b 9e.
 	for _, header := range []string{"#ENCODING:SHIFT_JIS\n", ""} {
 		raw := []byte("#TITLE:\x93\x8c\x8b\x9e\n" + header + "#BPM:100\n: 0 1 0 \x93\x8c\x8b\x9e\nE\n")

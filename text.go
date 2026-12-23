@@ -116,7 +116,10 @@ func hasLatinWordAfterHighByte(data []byte, shiftJIS bool) bool {
 			i++
 			continue
 		}
-		if shiftJIS && i+1 < len(data) && isShiftJISLead(b) && isShiftJISTrail(data[i+1]) {
+		// ASCII letters are valid Shift-JIS trails (e.g. 8A 79 in 音楽ABC).
+		// Only exempt the lower lead range: E0-EF also encode accented
+		// Windows-1252 letters, so keep checking those for words like Frère.
+		if shiftJIS && b >= 0x81 && b <= 0x9F {
 			i += 2
 			continue
 		}
@@ -126,14 +129,6 @@ func hasLatinWordAfterHighByte(data []byte, shiftJIS bool) bool {
 		i += 2
 	}
 	return false
-}
-
-func isShiftJISLead(b byte) bool {
-	return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xEF)
-}
-
-func isShiftJISTrail(b byte) bool {
-	return (b >= 0x40 && b <= 0x7E) || (b >= 0x80 && b <= 0xFC)
 }
 
 func isASCIILetter(b byte) bool {
