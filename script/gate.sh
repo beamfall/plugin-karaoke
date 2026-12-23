@@ -46,6 +46,8 @@ run_fast_gate() {
 
   echo "== go vet =="
   go vet ./...
+  # open_windows.go is built on no CI runner, so type-check it here.
+  GOOS=windows go vet ./...
 
   echo "== go test + coverage floor =="
   run_coverage
