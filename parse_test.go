@@ -378,7 +378,7 @@ func TestParseTrailingMetaAndBrandTags(t *testing.T) {
 		}
 	})
 	t.Run("SAT disc without track keeps numeric artist", func(t *testing.T) {
-		got := fieldMap(p.ParseMediaFields("/lib/(ZZK123) - 311 - Amber.mp3", sdk.ParseProbe{}))
+		got := fieldMap(p.ParseMediaFields("/lib/(ZZK123) - 311 - Amber - Live.mp3", sdk.ParseProbe{}))
 		if got["artist"] != "311" || got["track"] != "" || got["disc-id"] != "ZZK123" {
 			t.Fatalf("fields = %v", got)
 		}

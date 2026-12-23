@@ -92,15 +92,9 @@ var knownBrandNames = func() map[string]string {
 }()
 
 var (
-	// "SC8125-03 - Artist - Title" or "SC8125 - 03 - Artist - Title": a disc ID
-	// (2–6 capital letters, digits, optional letter suffix) and a track, then
-	// " - ". The track is required so a band name like "UB40 - Red Red Wine" is
-	// not read as a disc.
-	reDiscTrackPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)(?:\s*-\s*|[-. ])(\d{1,3}) *- +(.+)$`)
-	// "SC8125 - Artist - Title": a disc ID with no track, accepted only when
-	// the remainder still contains " - " (Artist - Title) so "UB40 - Red Red Wine"
-	// is never mistaken for a disc ID.
-	reDiscOnlyPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?) *- +(.+)$`)
+	// Keep the separator compact: "SC8125-03 - Artist - Title" carries a
+	// disc and track, but "UB40 - 123 - Live" starts with an artist.
+	reDiscTrackPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)[-. ](\d{1,3}) *- +(.+)$`)
 	// A bare disc ID: a folder name or an album tag ("SC8125", "SF 001").
 	reDiscID = regexp.MustCompile(`^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)$`)
 	// Trailing parenthesized "(SC8125-03)" produced by compact disc-track presets.
@@ -393,17 +387,30 @@ func fromFileName(path string) nameFacts {
 	}
 	if facts.discID != "" {
 		stem = rest
-		if m := reLeadingTrack.FindStringSubmatch(stem); m != nil && strings.Contains(m[2], " - ") {
-			facts.track = atoi(m[1])
-			stem = m[2]
+	} else {
+		// Only marked tree folders carry metadata without a track. An
+		// unmarked parent can be an artist (UB40) or a library root.
+		dir := filepath.Dir(path)
+		if code, ok := strings.CutPrefix(filepath.Base(dir), "Disc="); ok {
+			facts.discID = discID(code)
+			dir = filepath.Dir(dir)
+		}
+		if label, ok := strings.CutPrefix(filepath.Base(dir), "Brand="); ok && facts.presetBrand == "" {
+			facts.presetBrand = label
+		}
+	}
+	if facts.discID != "" {
+		// A numeric artist such as 311 can also precede a hyphenated title.
+		if number, tail, ok := strings.Cut(stem, " - "); ok && strings.HasPrefix(number, "Track=") {
+			if n, valid := tagTrack(strings.TrimPrefix(number, "Track=")); valid {
+				facts.track = n
+				stem = tail
+			}
 		}
 	} else if m := reDiscTrackPrefix.FindStringSubmatch(stem); m != nil {
 		facts.discID = m[1] + m[2]
 		facts.track = atoi(m[3])
 		stem = m[4]
-	} else if m := reDiscOnlyPrefix.FindStringSubmatch(stem); m != nil && knownBrands[m[1]] != "" && strings.Contains(m[3], " - ") {
-		facts.discID = m[1] + m[2]
-		stem = m[3]
 	} else if folder := discID(filepath.Base(filepath.Dir(path))); folder != "" {
 		if m := reLeadingTrack.FindStringSubmatch(stem); m != nil {
 			facts.discID = folder

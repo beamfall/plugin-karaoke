@@ -18,12 +18,12 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			{
 				ID:          "kj-standard-sat",
 				DisplayName: sdk.LocaleString{"en": "KJ Standard (SAT)", "fr": "Standard KJ (SAT)"},
-				Template:    "[({media.disc-id}) - ][{media.track|pad:2} - ]{media.artist} - {title}[ (Brand={media.brand})].{ext}",
+				Template:    "[({media.disc-id}) - ][Track={media.track|pad:2} - ]{media.artist} - {title}[ (Brand={media.brand})].{ext}",
 			},
 			{
 				ID:          "brand-disc-tree",
 				DisplayName: sdk.LocaleString{"en": "Brand & Disc Tree", "fr": "Arborescence label et disque"},
-				Template:    "[{media.brand}/][{media.disc-id}/][{media.track|pad:2} - ]{media.artist} - {title}.{ext}",
+				Template:    "[Brand={media.brand}/][Disc={media.disc-id}/][Track={media.track|pad:2} - ]{media.artist} - {title}.{ext}",
 			},
 			{
 				ID:          "ultrastar-folder",
