@@ -365,3 +365,20 @@ func TestParseLRCBreakEndsOlderLitLine(t *testing.T) {
 		}
 	}
 }
+
+// Many lines with no later line that qualifies must not scan the whole file
+// for each one.
+func TestParseLRCManyOpenLinesStaysFast(t *testing.T) {
+	for name, input := range map[string]string{
+		"far word tag": strings.Repeat("[00:01]<00:00>a<99000:00>b\n[00:02]c\n", 30_000),
+		"huge offset":  "[offset:999999999]\n" + strings.Repeat("[00:01]a\n[00:02]b\n", 30_000),
+	} {
+		started := time.Now()
+		if _, err := ParseLRC([]byte(input)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if took := time.Since(started); took > 5*time.Second {
+			t.Errorf("%s took %v", name, took)
+		}
+	}
+}

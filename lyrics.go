@@ -3,6 +3,7 @@ package karaoke
 import (
 	"errors"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 )
@@ -136,30 +137,23 @@ func buildLines(raws []rawSyllable, hold time.Duration, breaks ...time.Duration)
 			Start: raw.start, End: raw.end, Text: raw.text, Pitch: raw.pitch, Kind: raw.kind,
 		})
 	}
+	next := nextStarts(lines, cues)
 	for i := range lines {
 		line := &lines[i]
-		next := time.Duration(-1)
-		last := line.Syllables[len(line.Syllables)-1].Start
-		for j := i + 1; j < len(lines); j++ {
-			if cues[j] > cues[i] && lines[j].Start > last {
-				next = lines[j].Start
-				break
-			}
-		}
 		var builder strings.Builder
 		for k := range line.Syllables {
 			syllable := &line.Syllables[k]
 			builder.WriteString(syllable.Text)
-			i, _ := slices.BinarySearch(breaks, syllable.Start+1)
-			stopped := i < len(breaks)
+			b, _ := slices.BinarySearch(breaks, syllable.Start+1)
+			stopped := b < len(breaks)
 			if syllable.End < 0 {
 				switch {
 				case k+1 < len(line.Syllables):
 					syllable.End = line.Syllables[k+1].Start
-				case next >= 0:
-					syllable.End = next
+				case next[i] >= 0:
+					syllable.End = next[i]
 				case stopped:
-					syllable.End = breaks[i]
+					syllable.End = breaks[b]
 				default:
 					syllable.End = syllable.Start + hold
 				}
@@ -167,8 +161,8 @@ func buildLines(raws []rawSyllable, hold time.Duration, breaks ...time.Duration)
 					syllable.End = syllable.Start
 				}
 			}
-			if stopped && syllable.End > breaks[i] {
-				syllable.End = breaks[i]
+			if stopped && syllable.End > breaks[b] {
+				syllable.End = breaks[b]
 			}
 		}
 		line.Text = strings.Join(strings.Fields(builder.String()), " ")
@@ -178,4 +172,34 @@ func buildLines(raws []rawSyllable, hold time.Duration, breaks ...time.Duration)
 		}
 	}
 	return lines
+}
+
+// nextStarts gives, for each line whose last syllable has no end, the start of
+// the first line cued later that begins after that syllable, else -1. Only LRC
+// leaves ends open, and its cues are in order. Walking backwards keeps the
+// later lines that can still be an answer on a stack, so a hostile file cannot
+// make this quadratic.
+func nextStarts(lines []LyricLine, cues []time.Duration) []time.Duration {
+	next := make([]time.Duration, len(lines))
+	var stack []time.Duration // starts, latest first and nearest last
+	later := len(lines)
+	for i := len(lines) - 1; i >= 0; i-- {
+		for later > 0 && cues[later-1] > cues[i] {
+			later--
+			start := lines[later].Start
+			for len(stack) > 0 && stack[len(stack)-1] <= start {
+				stack = stack[:len(stack)-1]
+			}
+			stack = append(stack, start)
+		}
+		next[i] = -1
+		last := lines[i].Syllables[len(lines[i].Syllables)-1]
+		if last.End >= 0 {
+			continue
+		}
+		if n := sort.Search(len(stack), func(k int) bool { return stack[k] <= last.Start }); n > 0 {
+			next[i] = stack[n-1]
+		}
+	}
+	return next
 }
