@@ -174,6 +174,27 @@ func TestTimedLyrics(t *testing.T) {
 	}
 }
 
+func TestSidecarSymlinksAreIgnored(t *testing.T) {
+	for name, data := range map[string]string{
+		"song.Lrc":  "[00:01]outside\n",
+		"song.Cdg":  cdgBytes,
+		"song.Txt":  strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
+		"other.txt": strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"library/song.mp3": "", "outside": data})
+			library := filepath.Join(dir, "library")
+			if err := os.Symlink(filepath.Join("..", "outside"), filepath.Join(library, name)); err != nil {
+				t.Skipf("symlink: %v", err)
+			}
+			parsed, ok := karaoke.New().Parse(filepath.Join(library, "song.mp3"), sdk.ParseProbe{})
+			if !ok || parsed.Class != karaoke.ClassBacking {
+				t.Fatalf("symlink %q: class = %q, ok = %v", name, parsed.Class, ok)
+			}
+		})
+	}
+}
+
 func TestUltraStarFolderScanIsBounded(t *testing.T) {
 	files := map[string]string{
 		"big/song.mp3":  "",
