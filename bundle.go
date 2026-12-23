@@ -86,7 +86,7 @@ func Bundle() sdk.Bundle {
 			Requests:     sdk.LocaleString{"en": "Songs", "fr": "Chansons"},
 			Stage:        sdk.LocaleString{"en": "Stage", "fr": "Scène"},
 		},
-		InteractiveSidecars: []string{extCDG, extLRC, extTXT},
+		InteractiveSidecars: []string{extCDG, extLRC, extTXT, extASS, extSSA},
 		// A song card names its artist under the title, so two takes of
 		// one title tell apart in the songbook and the party rotation.
 		MediaSubtitle: []sdk.LocaleString{{"en": "{artist}"}},

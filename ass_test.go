@@ -99,3 +99,105 @@ func TestAssTime(t *testing.T) {
 		}
 	}
 }
+
+func TestParseASSWordTimedAndDuet(t *testing.T) {
+	doc := `[Script Info]
+Title: Twinkle Star
+; a comment
+!: another comment
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize
+Style: One,Sans,64
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:05.00,0:00:07.00,Both,,0,0,0,,{\k20\kf50}All {\ko30}here, {\K40}now
+Dialogue: 0,0:00:01.50,0:00:04.00,One,,0,0,330,,{\k150}{\kf50}Twin{\k10}{\kf40}kle\Nstar
+Dialogue: 0,0:00:04.00,0:00:05.00,Default,Two,0,0,210,,{\fs40\kf50}Your\hturn
+Dialogue: 0,0:00:04.50,0:00:04.80,One,,0,0,0,,{\k30}
+`
+	lyrics, err := ParseASS([]byte(doc))
+	if err != nil {
+		t.Fatalf("ParseASS: %v", err)
+	}
+	if lyrics.Source != LyricsSourceASS || lyrics.Sync != SyncWord || lyrics.Title != "Twinkle Star" {
+		t.Fatalf("meta = %+v", lyrics)
+	}
+	if len(lyrics.Lines) != 3 {
+		t.Fatalf("len(Lines) = %d, want 3: %+v", len(lyrics.Lines), lyrics.Lines)
+	}
+
+	l0 := lyrics.Lines[0]
+	if l0.Start != ms(3000) || l0.End != ms(4000) || l0.Singer != SingerOne || l0.Text != "Twinkle star" {
+		t.Errorf("line 0 = %+v", l0)
+	}
+	if len(l0.Syllables) != 2 || l0.Syllables[0].Start != ms(3000) || l0.Syllables[0].End != ms(3500) || l0.Syllables[1].Text != "kle star" {
+		t.Errorf("line 0 syllables = %+v", l0.Syllables)
+	}
+
+	l1 := lyrics.Lines[1]
+	if l1.Singer != SingerTwo || l1.Text != "Your turn" || l1.Start != ms(4000) || l1.End != ms(5000) {
+		t.Errorf("line 1 = %+v", l1)
+	}
+
+	l2 := lyrics.Lines[2]
+	if l2.Singer != SingerBoth || l2.Start != ms(5200) || l2.Text != "All here, now" || len(l2.Syllables) != 3 {
+		t.Errorf("line 2 = %+v", l2)
+	}
+}
+
+func TestParseASSLineTimedAndSSA(t *testing.T) {
+	ssa := `[Script Info]
+ScriptType: v4.00
+
+[V4 Styles]
+Format: Name, Fontname
+
+[Events]
+Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: Marked=0,0:00:01.5,0:00:03.250,Default,,0,0,0,,Plain line, with comma
+Dialogue: Marked=0,0:00:04.00,0:00:03.00,Default,,0,0,0,,Clamped end
+`
+	lyrics, err := ParseASS([]byte(ssa))
+	if err != nil {
+		t.Fatalf("ParseASS: %v", err)
+	}
+	if lyrics.Sync != SyncLine || lyrics.Source != LyricsSourceASS {
+		t.Fatalf("sync/source = %q/%q", lyrics.Sync, lyrics.Source)
+	}
+	if len(lyrics.Lines) != 2 {
+		t.Fatalf("len(Lines) = %d", len(lyrics.Lines))
+	}
+	if lyrics.Lines[0].Start != ms(1500) || lyrics.Lines[0].End != ms(3250) || lyrics.Lines[0].Text != "Plain line, with comma" {
+		t.Errorf("line 0 = %+v", lyrics.Lines[0])
+	}
+	if lyrics.Lines[1].End != lyrics.Lines[1].Start {
+		t.Errorf("line 1 end not clamped: %+v", lyrics.Lines[1])
+	}
+}
+
+func TestParseASSErrorsAndEdgeCases(t *testing.T) {
+	for _, bad := range []string{
+		"",
+		"[Script Info]\nTitle: Empty\n",
+		"[Events]\nDialogue: 0,bad,0:00:01.00,One,,0,0,0,,hi\n",
+		"[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,One,,0,0,0,,   \n",
+		"[Events]\nDialogue: 0,0:00:01.00\n",
+		"[Events]\nFormat: Layer, Text\nDialogue: 0,no times\n",
+	} {
+		if _, err := ParseASS([]byte(bad)); err != ErrNoLyrics {
+			t.Errorf("ParseASS(%q) err = %v, want ErrNoLyrics", bad, err)
+		}
+	}
+
+	// Text before \k, unclosed {, negative/huge \k, default format without Format: line.
+	edge := "Dialogue: 0,0:00:01.00,0:00:03.00,One,,0,0,0,,Pre {unclosed {\\k-5}a{\\k99999999999999999999}b"
+	lyrics, err := ParseASS([]byte(edge))
+	if err != nil {
+		t.Fatalf("ParseASS edge: %v", err)
+	}
+	if len(lyrics.Lines) != 1 || len(lyrics.Lines[0].Syllables) != 3 {
+		t.Fatalf("edge lines = %+v", lyrics.Lines)
+	}
+}

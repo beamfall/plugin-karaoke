@@ -31,6 +31,8 @@ const (
 	extCDG = "cdg"
 	extLRC = "lrc"
 	extTXT = "txt"
+	extASS = "ass"
+	extSSA = "ssa"
 )
 
 // sidecars is what sits beside one media file.
@@ -39,6 +41,7 @@ type sidecars struct {
 	// cdgPath is the .cdg sidecar's path when cdg is true.
 	cdgPath   string
 	lrc       *LRC
+	ass       *Lyrics
 	ultraStar *UltraStar
 	// ultraStarVideo reports that the file is the #VIDEO of an UltraStar
 	// song whose #AUDIO is another file: a part of that song, not a song.
@@ -62,6 +65,16 @@ func findSidecars(path string) sidecars {
 		if data, ok := readBounded(name, maxSidecarBytes); ok {
 			if lrc, err := ParseLRC(data); err == nil {
 				found.lrc = &lrc
+			}
+		}
+	}
+	for _, ext := range []string{extASS, extSSA} {
+		if name, ok := siblingPath(stem, ext); ok {
+			if data, ok := readBounded(name, maxSidecarBytes); ok {
+				if ass, err := ParseASS(data); err == nil {
+					found.ass = &ass
+					break
+				}
 			}
 		}
 	}

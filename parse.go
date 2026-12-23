@@ -58,7 +58,7 @@ var videoExtensions = map[string]bool{
 }
 
 // sidecarExtensions are never songs themselves.
-var sidecarExtensions = map[string]bool{extCDG: true, extLRC: true, extTXT: true}
+var sidecarExtensions = map[string]bool{extCDG: true, extLRC: true, extTXT: true, extASS: true, extSSA: true}
 
 // knownBrands maps the disc-ID prefixes of widely distributed karaoke labels
 // to the label name. An unknown prefix still yields a disc-id, just no brand.
@@ -224,6 +224,9 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 		s.graphicsPath = found.cdgPath
 	case probe.HasVideo && videoExtensions[ext]:
 		s.class, s.sync = ClassVideo, SyncVideo
+	case found.ass != nil:
+		s.class, s.sync = ClassLRC, found.ass.Sync
+		s.lyrics = found.ass
 	case lrc != nil:
 		s.class, s.sync = ClassLRC, lrc.Lyrics.Sync
 		s.lyrics = &lrc.Lyrics
@@ -243,6 +246,10 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	}
 	s.title = firstNonEmpty(s.title, tags["title"])
 	s.artist = firstNonEmpty(s.artist, tags["artist"], tags["album_artist"])
+	if found.ass != nil {
+		s.title = firstNonEmpty(s.title, found.ass.Title)
+		s.artist = firstNonEmpty(s.artist, found.ass.Artist)
+	}
 	if lrc != nil {
 		s.title = firstNonEmpty(s.title, lrc.Title)
 		s.artist = firstNonEmpty(s.artist, lrc.Artist)

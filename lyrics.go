@@ -28,6 +28,7 @@ const (
 	LyricsSourceUltraStar   = "ultrastar"
 	LyricsSourceLRC         = "lrc"
 	LyricsSourceEmbeddedLRC = "embedded-lrc"
+	LyricsSourceASS         = "ass"
 )
 
 // NoteKind is an UltraStar note type. LRC syllables carry NoteNone.
