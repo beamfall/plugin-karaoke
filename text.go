@@ -71,10 +71,12 @@ func legacyEncoding(declared string) encoding.Encoding {
 	}
 }
 
-// detectCJK attempts Shift-JIS, Big5, and GBK decoding for undeclared legacy
+// detectCJK attempts Shift-JIS, GBK, and Big5 decoding for undeclared legacy
 // files, accepting a candidate only when it decodes cleanly with at least two
-// CJK characters and no high-byte+ASCII-letter pattern typical of Windows-1252.
+// CJK characters and no accented-word pattern typical of Windows-1252.
 func detectCJK(data []byte) (string, bool) {
+	var best string
+	bestCount := 1 // Require at least two characters; prefer GBK on a Chinese tie.
 	for _, enc := range []encoding.Encoding{
 		japanese.ShiftJIS,
 		simplifiedchinese.GBK,
@@ -93,16 +95,21 @@ func detectCJK(data []byte) (string, bool) {
 		}
 		cjk := 0
 		for _, r := range s {
-			if stdunicode.Is(stdunicode.Han, r) || stdunicode.Is(stdunicode.Hiragana, r) ||
-				(stdunicode.Is(stdunicode.Katakana, r) && r < 0xFF00) {
+			// Kana are evidence for Japanese only. GBK maps common Big5
+			// pairs to kana (e.g. 中文 becomes いゅ).
+			if stdunicode.Is(stdunicode.Han, r) || (enc == japanese.ShiftJIS && r < 0xFF00 &&
+				stdunicode.In(r, stdunicode.Hiragana, stdunicode.Katakana)) {
 				cjk++
 			}
 		}
-		if cjk >= 2 {
-			return s, true
+		if cjk > bestCount {
+			if enc == japanese.ShiftJIS {
+				return s, true
+			}
+			best, bestCount = s, cjk
 		}
 	}
-	return "", false
+	return best, best != ""
 }
 
 func hasLatinWordAfterHighByte(data []byte, shiftJIS bool) bool {
@@ -111,6 +118,11 @@ func hasLatinWordAfterHighByte(data []byte, shiftJIS bool) bool {
 		if b < 0x80 {
 			i++
 			continue
+		}
+		// A single trailing letter can finish an accented word (très).
+		// Check both sides before treating the accent as a lead or kana.
+		if b >= 0xC0 && i > 0 && i+1 < len(data) && isASCIILetter(data[i-1]) && isASCIILetter(data[i+1]) {
+			return true
 		}
 		if shiftJIS && b >= 0xA1 && b <= 0xDF {
 			i++

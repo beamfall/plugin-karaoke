@@ -147,6 +147,36 @@ Dialogue: 0,0:00:04.50,0:00:04.80,One,,0,0,0,,{\k30}
 	}
 }
 
+func TestParseASSBoundsKaraokeToEvent(t *testing.T) {
+	const prefix = "Dialogue: 0,0:00:00.00,0:00:02.00,One,,0,0,0,,"
+	for _, raw := range []string{`{\k1000}Hello`, `{\kf200}Hello{\ko20}late`, `{\K250}Hello{\k10}late`} {
+		lyrics, err := ParseASS([]byte(prefix + raw))
+		if err != nil || len(lyrics.Lines) != 1 {
+			t.Fatalf("%s: %+v, %v", raw, lyrics, err)
+		}
+		line := lyrics.Lines[0]
+		if line.Text != "Hello" || line.End != 2*time.Second || len(line.Syllables) != 1 || line.Syllables[0].End != line.End {
+			t.Errorf("%s: %+v", raw, line)
+		}
+	}
+	if _, err := ParseASS([]byte(prefix + `{\k300}{\k50}late`)); err != ErrNoLyrics {
+		t.Errorf("expired event: %v", err)
+	}
+}
+
+func TestParseASSCumulativeDurationOverflow(t *testing.T) {
+	raw := `Dialogue: 0,2000000:00:00.00,2000000:00:02.00,One,,0,0,0,,{\k100}ok` +
+		strings.Repeat(`{\k10000000}`, 21000) + "late"
+	lyrics, err := ParseASS([]byte(raw))
+	if err != nil || len(lyrics.Lines) != 1 {
+		t.Fatalf("lines=%d err=%v", len(lyrics.Lines), err)
+	}
+	line := lyrics.Lines[0]
+	if line.Start != 2000000*time.Hour || line.End != line.Start+2*time.Second || line.Text != "ok" || len(line.Syllables) != 1 {
+		t.Fatalf("unexpected timeline: %+v", line)
+	}
+}
+
 func TestParseASSLineTimedAndSSA(t *testing.T) {
 	ssa := `[Script Info]
 ScriptType: v4.00

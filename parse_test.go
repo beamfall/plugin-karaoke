@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,6 +19,43 @@ func fieldMap(fields []sdk.ParsedTextField) map[string]string {
 		out[f.Name] = f.Text
 	}
 	return out
+}
+
+func TestTempoTextSort(t *testing.T) {
+	var previous string
+	for _, bpm := range []string{"0.5", "8", "80", "90", "99.9", "100", "100.05", "120", "999", "1000", "9999.99"} {
+		probe := sdk.ParseProbe{Tags: map[string]string{"bpm": bpm}}
+		value := fieldMap(karaoke.New().ParseMediaFields("/lib/song.mp3", probe))["bpm"]
+		got, err := strconv.ParseFloat(value, 64)
+		want, _ := strconv.ParseFloat(bpm, 64)
+		if err != nil || got != want || value <= previous {
+			t.Errorf("BPM %s encoded as %q after %q", bpm, value, previous)
+		}
+		previous = value
+	}
+	for _, bpm := range []string{"0", "NaN", "10000", "1e100"} {
+		probe := sdk.ParseProbe{Tags: map[string]string{"bpm": bpm}}
+		if fields := fieldMap(karaoke.New().ParseMediaFields("/lib/song.mp3", probe)); fields["bpm"] != "" {
+			t.Errorf("unexpected sortable BPM for %s: %q", bpm, fields["bpm"])
+		}
+	}
+}
+
+func TestSelectedASSDuet(t *testing.T) {
+	const one = "Dialogue: 0,0:00:00.00,0:00:01.00,One,,0,0,0,,hello\n"
+	const two = "Dialogue: 0,0:00:01.00,0:00:02.00,Default,Two,0,0,0,,hi\n"
+	dir := writeFiles(t, map[string]string{
+		"voices.mp3": "", "voices.ass": one + two,
+		"chorus.mp3": "", "chorus.ssa": strings.Replace(one, "One", "Both", 1),
+		"solo.mp3": "", "solo.ass": one,
+		"graphics.mp3": "", "graphics.ass": two, "graphics.cdg": cdgBytes,
+	})
+	for name, want := range map[string]string{"voices": karaoke.SingersDuet, "chorus": karaoke.SingersDuet, "solo": "", "graphics": ""} {
+		fields := karaoke.New().ParseMediaFields(filepath.Join(dir, name+".mp3"), sdk.ParseProbe{})
+		if got := fieldMap(fields)["singers"]; got != want {
+			t.Errorf("%s: singers=%q, want %q", name, got, want)
+		}
+	}
 }
 
 func TestParseMediaFields(t *testing.T) {
@@ -44,7 +82,7 @@ func TestParseMediaFields(t *testing.T) {
 			name: "UltraStar duet: header metadata and singers",
 			path: filepath.Join(dir, "duet/song.mp3"),
 			want: map[string]string{"artist": "Kenny & Dolly", "language": "English", "genre": "Country",
-				"key": "C", "singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote, "bpm": "100"},
+				"key": "C", "singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote, "bpm": "0100"},
 		},
 		{
 			name: "bpm, year, and key from tags",
@@ -52,7 +90,7 @@ func TestParseMediaFields(t *testing.T) {
 			probe: sdk.ParseProbe{Tags: map[string]string{
 				"bpm": "100", "date": "1976-08-16", "initialkey": "Am",
 			}},
-			want: map[string]string{"artist": "ABBA", "bpm": "100", "year": "1976", "key": "Am"},
+			want: map[string]string{"artist": "ABBA", "bpm": "0100", "year": "1976", "key": "Am"},
 		},
 		{
 			name: "invalid bpm and year tags are omitted",

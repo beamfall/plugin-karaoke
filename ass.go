@@ -219,10 +219,8 @@ func ParseASS(data []byte) (Lyrics, error) {
 			wordSync = true
 		}
 		var joined strings.Builder
-		lineEnd := end
 		for _, s := range syllables {
 			joined.WriteString(s.Text)
-			lineEnd = max(lineEnd, s.End)
 		}
 		cleanText := strings.Join(strings.Fields(joined.String()), " ")
 		if cleanText == "" {
@@ -230,7 +228,7 @@ func ParseASS(data []byte) (Lyrics, error) {
 		}
 		lines = append(lines, LyricLine{
 			Start:     syllables[0].Start,
-			End:       lineEnd,
+			End:       end,
 			Singer:    singer,
 			Text:      cleanText,
 			Syllables: syllables,
@@ -344,14 +342,13 @@ func parseASSTime(raw string) (time.Duration, bool) {
 // spanning [lineStart, lineEnd] and hasKaraoke=false.
 func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, bool) {
 	var (
-		syllables      []Syllable
-		textBuf        strings.Builder
-		cursor         = lineStart
-		pendingDur     time.Duration
-		pendingKaraoke bool
-		hasKaraoke     bool
-		drawing        bool
-		noMoreBlocks   bool
+		syllables    []Syllable
+		textBuf      strings.Builder
+		cursor       = lineStart
+		pendingEnd   = lineStart
+		hasKaraoke   bool
+		drawing      bool
+		noMoreBlocks bool
 	)
 
 	flush := func(end time.Duration) {
@@ -362,9 +359,6 @@ func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, boo
 		}
 		if len(syllables) == 0 && strings.TrimSpace(txt) == "" {
 			return
-		}
-		if end < cursor {
-			end = cursor
 		}
 		syllables = append(syllables, Syllable{
 			Start: cursor,
@@ -381,17 +375,14 @@ func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, boo
 				var durs []time.Duration
 				durs, drawing = parseASSOverrideBlock(block, drawing)
 				for _, dur := range durs {
-					hasKaraoke = true
-					if pendingKaraoke {
-						if textBuf.Len() > 0 {
-							flush(cursor + pendingDur)
-						}
-						cursor += pendingDur
-					} else if textBuf.Len() > 0 {
-						flush(cursor)
+					flush(pendingEnd)
+					cursor = pendingEnd
+					if cursor >= lineEnd {
+						return syllables, len(syllables) > 0
 					}
-					pendingDur = dur
-					pendingKaraoke = true
+					hasKaraoke = true
+					// Cap before addition: repeated durations can overflow time.Duration.
+					pendingEnd = cursor + min(dur, lineEnd-cursor)
 				}
 				i += 2 + closeRel
 				continue
@@ -414,16 +405,10 @@ func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, boo
 		i++
 	}
 
-	if pendingKaraoke {
-		if textBuf.Len() > 0 {
-			flush(cursor + pendingDur)
-		}
-	} else if textBuf.Len() > 0 {
-		end := lineEnd
-		if hasKaraoke {
-			end = cursor
-		}
-		flush(end)
+	if hasKaraoke {
+		flush(pendingEnd)
+	} else {
+		flush(lineEnd)
 	}
 
 	if len(syllables) == 0 {

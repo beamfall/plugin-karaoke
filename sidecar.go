@@ -124,7 +124,7 @@ func ultraStarNaming(path string, found *sidecars) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	entries, _ := f.ReadDir(maxFolderEntries)
 	if len(entries) == 0 {
 		return

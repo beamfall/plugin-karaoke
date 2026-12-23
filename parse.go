@@ -144,8 +144,12 @@ func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.Parse
 	add("vocals", s.vocals)
 	add("singers", s.singers)
 	add("lyrics-sync", s.sync)
-	if s.bpm > 0 {
-		add("bpm", strconv.FormatFloat(s.bpm, 'f', -1, 64))
+	// The SDK stores parsed media fields as text. Pad only the integer
+	// part so fractional tempos retain precision and sort numerically.
+	if s.bpm > 0 && s.bpm < 10000 {
+		value := strconv.FormatFloat(s.bpm, 'f', -1, 64)
+		whole, _, _ := strings.Cut(value, ".")
+		add("bpm", strings.Repeat("0", 4-len(whole))+value)
 	}
 	if s.year > 0 {
 		add("year", strconv.Itoa(s.year))
@@ -228,6 +232,12 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	case found.ass != nil:
 		s.class, s.sync = ClassLRC, found.ass.Sync
 		s.lyrics = found.ass
+		for _, line := range s.lyrics.Lines {
+			if line.Singer == SingerTwo || line.Singer == SingerBoth {
+				s.singers = SingersDuet
+				break
+			}
+		}
 	case lrc != nil:
 		s.class, s.sync = ClassLRC, lrc.Lyrics.Sync
 		s.lyrics = &lrc.Lyrics
