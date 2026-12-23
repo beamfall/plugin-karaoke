@@ -232,15 +232,15 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	case found.ass != nil:
 		s.class, s.sync = ClassLRC, found.ass.Sync
 		s.lyrics = found.ass
-		for _, line := range s.lyrics.Lines {
-			if line.Singer == SingerTwo || line.Singer == SingerBoth {
-				s.singers = SingersDuet
-				break
-			}
+		if hasSecondSinger(s.lyrics.Lines) {
+			s.singers = SingersDuet
 		}
 	case lrc != nil:
 		s.class, s.sync = ClassLRC, lrc.Lyrics.Sync
 		s.lyrics = &lrc.Lyrics
+		if hasSecondSinger(s.lyrics.Lines) {
+			s.singers = SingersDuet
+		}
 	default:
 		s.class = ClassBacking
 	}
@@ -320,6 +320,15 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	return s, true
 }
 
+func hasSecondSinger(lines []LyricLine) bool {
+	for _, line := range lines {
+		if line.Singer == SingerTwo || line.Singer == SingerBoth {
+			return true
+		}
+	}
+	return false
+}
+
 // nameFacts is what a file name (and its disc folder) says.
 type nameFacts struct {
 	title, artist, discID string
@@ -339,7 +348,7 @@ func fromFileName(path string) nameFacts {
 	stem = strings.Join(strings.Fields(strings.ReplaceAll(stem, "_", " ")), " ")
 	stem = reKaraokeSuffix.ReplaceAllString(stem, "")
 
-	if m := reDiscTrackPrefix.FindStringSubmatch(stem); m != nil {
+	if m := discMatch(reDiscTrackPrefix, stem); m != nil {
 		facts.discID = strings.ToUpper(m[1] + m[2])
 		facts.track = atoi(m[3])
 		stem = m[4]
@@ -420,11 +429,24 @@ func stripMarkers(s string) (string, markers) {
 // discID normalizes a bare disc ID ("SC 8125", "SC-8125" → "SC8125"); "" when
 // s is not one.
 func discID(s string) string {
-	m := reDiscID.FindStringSubmatch(strings.TrimSpace(s))
+	m := discMatch(reDiscID, strings.TrimSpace(s))
 	if m == nil {
 		return ""
 	}
 	return strings.ToUpper(m[1] + m[2])
+}
+
+// discMatch matches a disc-ID pattern. A prefix that is not all capitals must
+// be a known label's, so "Vol 12" or "Disc 01" stays an ordinary name.
+func discMatch(re *regexp.Regexp, s string) []string {
+	m := re.FindStringSubmatch(s)
+	if m == nil {
+		return nil
+	}
+	if prefix := strings.ToUpper(m[1]); m[1] != prefix && knownBrands[prefix] == "" {
+		return nil
+	}
+	return m
 }
 
 // discPrefix is the leading capital letters of a normalized disc ID

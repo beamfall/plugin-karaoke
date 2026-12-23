@@ -3,6 +3,7 @@
 package karaoke_test
 
 import (
+	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -34,5 +35,17 @@ func TestSidecarFIFOIsSkipped(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Parse hung on a FIFO sidecar")
+	}
+}
+
+func TestSymlinkedFolderKeepsSidecars(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"song.mp3": "", "song.lrc": "[00:01]line\n"})
+	link := filepath.Join(t.TempDir(), "library")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	parsed, ok := karaoke.New().Parse(filepath.Join(link, "song.mp3"), sdk.ParseProbe{})
+	if !ok || parsed.Class != karaoke.ClassLRC {
+		t.Fatalf("parsed = %+v ok=%v", parsed, ok)
 	}
 }

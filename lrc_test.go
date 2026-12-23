@@ -263,7 +263,7 @@ func TestParseLRCBreakEndsEachSinger(t *testing.T) {
 		ends         []time.Duration
 	}{
 		{"simultaneous", "[00:05]M: Lead\n[00:05]F: Harmony\n", []time.Duration{6 * time.Second, 6 * time.Second}},
-		{"staggered", "[00:04]F: Harmony\n[00:05]M: Lead\n", []time.Duration{6 * time.Second, 6 * time.Second}},
+		{"staggered", "[00:04]F: Harmony\n[00:05]M: Lead\n", []time.Duration{5 * time.Second, 6 * time.Second}},
 		{"explicit ends", "[00:04]D: Together<00:05>\n[00:05]F: Harmony<00:08>\n", []time.Duration{5 * time.Second, 6 * time.Second}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -305,5 +305,30 @@ func TestParseLRCPreservesSimultaneousDuetLines(t *testing.T) {
 	}
 	if got := lrc.Lyrics.Lines[2]; got.Singer != SingerBoth || got.Text != "Together" {
 		t.Errorf("line 2 = %+v", got)
+	}
+}
+
+func TestParseLRCAlternatingSingers(t *testing.T) {
+	for _, input := range []string{
+		"[00:05]M: One\n[00:10]F: Two\n[00:30]M: Three\n",
+		"[00:05]M: <00:05>One\n[00:10]F: <00:10>Two\n[00:30]M: <00:30>Three\n",
+	} {
+		lrc, err := ParseLRC([]byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lrc.Lyrics.Lines[0].End; got != 10*time.Second {
+			t.Errorf("%q: first line ends at %v, want 10s", input, got)
+		}
+	}
+}
+
+func TestParseLRCDropsUnprefixedTranslation(t *testing.T) {
+	lrc, err := ParseLRC([]byte("[00:05]F: Bonjour\n[00:05]Hello\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lrc.Lyrics.Lines) != 1 || lrc.Lyrics.Lines[0].Singer != SingerTwo {
+		t.Fatalf("lines = %+v", lrc.Lyrics.Lines)
 	}
 }

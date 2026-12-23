@@ -11,8 +11,10 @@ import (
 
 const readFlags = unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_NOCTTY
 
+// openFolder follows a symlinked media folder, as the host's scan does. Links
+// are refused only for the sidecars inside it.
 func openFolder(path string) (*os.File, error) {
-	fd, err := unix.Open(path, readFlags|unix.O_DIRECTORY, 0)
+	fd, err := unix.Open(path, readFlags&^unix.O_NOFOLLOW|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return nil, err
 	}

@@ -116,7 +116,8 @@ type rawSyllable struct {
 // new line, as does a singer change) and fills unknown end times: a syllable
 // ends where the next one in its line starts, and a line's last syllable ends
 // at the line's end. A line ends at its last explicit end, else where the
-// next line of the same singer starts, else after hold.
+// next later line starts, so lines that start together stay lit together,
+// else after hold.
 func buildLines(raws []rawSyllable, hold time.Duration) []LyricLine {
 	var lines []LyricLine
 	for _, raw := range raws {
@@ -132,7 +133,7 @@ func buildLines(raws []rawSyllable, hold time.Duration) []LyricLine {
 		line := &lines[i]
 		next := time.Duration(-1)
 		for j := i + 1; j < len(lines); j++ {
-			if lines[j].Singer == line.Singer {
+			if lines[j].Start > line.Start {
 				next = lines[j].Start
 				break
 			}

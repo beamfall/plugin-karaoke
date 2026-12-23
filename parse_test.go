@@ -397,3 +397,20 @@ func TestCaseFoldedDiscIDsAndMixedCaseSidecars(t *testing.T) {
 		t.Fatalf("lowercase prefix fields = %+v, want SF001 / Sunfly", fields)
 	}
 }
+
+func TestOrdinaryNamesAreNotDiscIDsAndLRCDuetIsMarked(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"Vol 12/03 - Toto - Africa.mp3": "",
+		"duet.mp3":                      "",
+		"duet.lrc":                      "[00:01]M: One\n[00:02]F: Two\n",
+	})
+	p := karaoke.New()
+	fields := fieldMap(p.ParseMediaFields(filepath.Join(dir, "Vol 12/03 - Toto - Africa.mp3"), sdk.ParseProbe{}))
+	if got := fields["disc-id"]; got != "" {
+		t.Errorf("disc-id = %q, want none", got)
+	}
+	fields = fieldMap(p.ParseMediaFields(filepath.Join(dir, "duet.mp3"), sdk.ParseProbe{}))
+	if got := fields["singers"]; got != karaoke.SingersDuet {
+		t.Errorf("singers = %q, want duet", got)
+	}
+}
