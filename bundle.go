@@ -168,6 +168,56 @@ func Bundle() sdk.Bundle {
 			{ID: "songbook", Kind: "grid",
 				Title:       sdk.LocaleString{"en": "Songbook", "fr": "Répertoire"},
 				ArtworkSlot: "thumb", Source: sdk.SourceSpec{Kind: "all-items"}},
-		}}},
+		}},
+			// Media-item default detail (karaoke has no Entity Kinds; a song is
+			// Media). Its info section renders the song's metadata, disc/track,
+			// BPM, and key fields from the entity-media Source.
+			{ID: "song-detail", Role: "detail", Archetype: "item",
+				Sections: []sdk.SectionSpec{
+					{ID: "song-info", Kind: "info",
+						Title:  sdk.LocaleString{"en": "Song Details", "fr": "Détails de la chanson"},
+						Source: sdk.SourceSpec{Kind: "entity-media"}},
+				}},
+		},
+		HomeRows: []sdk.HomeRowSpec{
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "recently-sung",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Recently Sung", "fr": "Chantées récemment"},
+					ArtworkSlot: "thumb",
+					Source:      sdk.SourceSpec{Kind: "recently-played"},
+				},
+				Suggested: true,
+			},
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "most-sung",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Crowd Favorites", "fr": "Les plus chantées"},
+					ArtworkSlot: "thumb",
+					Source:      sdk.SourceSpec{Kind: "most-played"},
+				},
+				Suggested: true,
+			},
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "recently-added",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Recently Added", "fr": "Ajouts récents"},
+					ArtworkSlot: "thumb",
+					Source:      sdk.SourceSpec{Kind: "recently-added"},
+				},
+			},
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "duets",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Duets", "fr": "Duos"},
+					ArtworkSlot: "thumb",
+					Source:      sdk.SourceSpec{Kind: "all-items", FieldFilters: map[string]any{"singers": SingersDuet}},
+				},
+			},
+		},
 	}
 }
