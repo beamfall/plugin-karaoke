@@ -2,6 +2,7 @@ package karaoke
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -120,8 +121,9 @@ type rawSyllable struct {
 // ends where the next one in its line starts, and a line's last syllable ends
 // at the line's end. A line ends at its last explicit end, else where the
 // next later line starts, so lines that start together stay lit together,
-// else after hold.
-func buildLines(raws []rawSyllable, hold time.Duration) []LyricLine {
+// else after hold. A break, given in time order, ends whatever is lit then, and
+// holds an otherwise open last line until it.
+func buildLines(raws []rawSyllable, hold time.Duration, breaks ...time.Duration) []LyricLine {
 	var lines []LyricLine
 	var cues []time.Duration
 	for _, raw := range raws {
@@ -148,19 +150,25 @@ func buildLines(raws []rawSyllable, hold time.Duration) []LyricLine {
 		for k := range line.Syllables {
 			syllable := &line.Syllables[k]
 			builder.WriteString(syllable.Text)
-			if syllable.End >= 0 {
-				continue
+			i, _ := slices.BinarySearch(breaks, syllable.Start+1)
+			stopped := i < len(breaks)
+			if syllable.End < 0 {
+				switch {
+				case k+1 < len(line.Syllables):
+					syllable.End = line.Syllables[k+1].Start
+				case next >= 0:
+					syllable.End = next
+				case stopped:
+					syllable.End = breaks[i]
+				default:
+					syllable.End = syllable.Start + hold
+				}
+				if syllable.End < syllable.Start {
+					syllable.End = syllable.Start
+				}
 			}
-			switch {
-			case k+1 < len(line.Syllables):
-				syllable.End = line.Syllables[k+1].Start
-			case next >= 0:
-				syllable.End = next
-			default:
-				syllable.End = syllable.Start + hold
-			}
-			if syllable.End < syllable.Start {
-				syllable.End = syllable.Start
+			if stopped && syllable.End > breaks[i] {
+				syllable.End = breaks[i]
 			}
 		}
 		line.Text = strings.Join(strings.Fields(builder.String()), " ")

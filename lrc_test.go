@@ -350,3 +350,18 @@ func TestParseLRCWordTimedDuetKeepsEveryWordLit(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLRCBreakEndsOlderLitLine(t *testing.T) {
+	for _, input := range []string{
+		"[00:00]M: <00:00>a <00:10>b\n[00:05]F: c\n[00:12]\n[00:40]M: d\n",
+		"[00:00]<00:00>a <00:10>b\n[00:05]c\n[00:12]\n[00:40]d\n",
+	} {
+		lrc, err := ParseLRC([]byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lrc.Lyrics.Lines[0].End; got != 12*time.Second {
+			t.Errorf("%q: first line ends at %v, want 12s", input, got)
+		}
+	}
+}

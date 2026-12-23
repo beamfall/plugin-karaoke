@@ -133,35 +133,24 @@ func ParseLRC(data []byte) (LRC, error) {
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].written < lines[j].written })
 
 	var raws []rawSyllable
+	var breaks []time.Duration
 	latest := time.Duration(-1)
-	type lastLine struct {
-		written time.Duration
-		tail    int
-	}
-	bySinger := make(map[int]lastLine)
+	written := make(map[int]time.Duration)
 	for _, line := range lines {
 		if len(line.words) == 0 {
-			// A break applies to every voice, even when they entered at different times.
-			for _, previous := range bySinger {
-				last := &raws[previous.tail]
-				// An open end on an older line already stops at the line after it.
-				lit := last.end > line.start || (last.end < 0 && previous.written == latest)
-				if line.start > last.start && lit {
-					last.end = line.start
-				}
-			}
+			breaks = append(breaks, line.start)
 			continue
 		}
 		singer := line.words[0].singer
-		previous, ok := bySinger[singer]
-		if (ok && previous.written == line.written) || (!line.prefixed && line.written == latest) {
+		previous, ok := written[singer]
+		if (ok && previous == line.written) || (!line.prefixed && line.written == latest) {
 			// A translation line for the same singer, or one with no part
 			// prefix; keep the first.
 			continue
 		}
 		raws = append(raws, line.words...)
 		latest = line.written
-		bySinger[singer] = lastLine{written: line.written, tail: len(raws) - 1}
+		written[singer] = line.written
 	}
 	if len(raws) == 0 {
 		return LRC{}, ErrNoLyrics
@@ -181,7 +170,7 @@ func ParseLRC(data []byte) (LRC, error) {
 			Sync:   sync,
 			Title:  tags["ti"],
 			Artist: tags["ar"],
-			Lines:  buildLines(raws, hold),
+			Lines:  buildLines(raws, hold, breaks...),
 		},
 	}, nil
 }
