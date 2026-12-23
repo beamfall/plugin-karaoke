@@ -41,7 +41,7 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			{
 				Kind:            "lyrics",
 				MatchMode:       "stem-exact",
-				Extensions:      []string{extLRC},
+				Extensions:      []string{extLRC, extASS, extSSA},
 				RenameWithMedia: true,
 			},
 			{
