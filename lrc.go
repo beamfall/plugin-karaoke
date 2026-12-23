@@ -124,6 +124,9 @@ func ParseLRC(data []byte) (LRC, error) {
 			start := shift(stamp)
 			moved := func(at time.Duration) time.Duration { return shift(at - first + stamp) }
 			words, prefixed := lrcWords(e.segments, start, moved)
+			if len(words) > 0 {
+				words[0].lead = words[0].start - start
+			}
 			lines = append(lines, timedLine{written: stamp, start: start, words: words, prefixed: prefixed})
 		}
 	}

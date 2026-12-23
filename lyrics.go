@@ -110,6 +110,9 @@ type rawSyllable struct {
 	kind      NoteKind
 	lineBreak bool
 	singer    int
+	// lead is how far a line's first syllable starts after the line's own
+	// timestamp, where the format has one (LRC).
+	lead time.Duration
 }
 
 // buildLines groups raw syllables into lines (a lineBreak syllable opens a
@@ -120,9 +123,11 @@ type rawSyllable struct {
 // else after hold.
 func buildLines(raws []rawSyllable, hold time.Duration) []LyricLine {
 	var lines []LyricLine
+	var cues []time.Duration
 	for _, raw := range raws {
 		if len(lines) == 0 || raw.lineBreak || lines[len(lines)-1].Singer != raw.singer {
 			lines = append(lines, LyricLine{Start: raw.start, End: -1, Singer: raw.singer})
+			cues = append(cues, raw.start-raw.lead)
 		}
 		line := &lines[len(lines)-1]
 		line.Syllables = append(line.Syllables, Syllable{
@@ -132,8 +137,9 @@ func buildLines(raws []rawSyllable, hold time.Duration) []LyricLine {
 	for i := range lines {
 		line := &lines[i]
 		next := time.Duration(-1)
+		last := line.Syllables[len(line.Syllables)-1].Start
 		for j := i + 1; j < len(lines); j++ {
-			if lines[j].Start > line.Start {
+			if cues[j] > cues[i] && lines[j].Start > last {
 				next = lines[j].Start
 				break
 			}

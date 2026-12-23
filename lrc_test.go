@@ -332,3 +332,21 @@ func TestParseLRCDropsUnprefixedTranslation(t *testing.T) {
 		t.Fatalf("lines = %+v", lrc.Lyrics.Lines)
 	}
 }
+
+func TestParseLRCWordTimedDuetKeepsEveryWordLit(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		end   time.Duration
+	}{
+		{"[00:10]M: <00:10.00>hello <00:10.50>world\n[00:10]F: <00:10.20>oh <00:10.60>yeah\n", 11500 * time.Millisecond},
+		{"[00:10]M: <00:10>hello <00:13>world\n[00:12]F: <00:12>oh\n", 14 * time.Second},
+	} {
+		lrc, err := ParseLRC([]byte(tc.input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lrc.Lyrics.Lines[0].End; got != tc.end {
+			t.Errorf("%q: first line ends at %v, want %v", tc.input, got, tc.end)
+		}
+	}
+}
