@@ -35,12 +35,13 @@ func Bundle() sdk.Bundle {
 	resume := false
 	libraryIcon := "mic"
 	return sdk.Bundle{
-		ID:          PluginID,
-		Version:     "0.1.0",
-		SDKFloor:    "0.7.1",
-		SDKCeiling:  "0.7.1",
-		PlayerSpecs: playerSpecs(),
-		DisplayName: sdk.LocaleString{"en": "Karaoke", "fr": "Karaoké"},
+		ID:             PluginID,
+		Version:        "0.1.0",
+		SDKFloor:       "0.7.1",
+		SDKCeiling:     "0.7.1",
+		PlayerSpecs:    playerSpecs(),
+		FileManagement: fileManagementSpec(),
+		DisplayName:    sdk.LocaleString{"en": "Karaoke", "fr": "Karaoké"},
 		// A karaoke track is one Media — "Song" is a display label only.
 		MediaLabel:   sdk.LocaleString{"en": "Song", "fr": "Chanson"},
 		MediaClasses: []string{"audio", "video"},

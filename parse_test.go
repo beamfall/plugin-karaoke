@@ -329,3 +329,38 @@ func TestComposedPicture(t *testing.T) {
 		}
 	}
 }
+
+func TestExpandedKnownBrandCodes(t *testing.T) {
+	cases := []struct {
+		code string
+		want string
+	}{
+		{"DK", "DK Karaoke"},
+		{"KV", "Karaoke Version"},
+		{"ZM", "Zoom Karaoke"},
+		{"LG", "Legend Karaoke"},
+		{"MM", "Music Maestro"},
+		{"SG", "Sweet Georgia Brown"},
+		{"PR", "Priddis"},
+		{"EK", "Easy Karaoke"},
+		{"MRH", "Mr. Entertainer"},
+	}
+	p := karaoke.New()
+	for _, tc := range cases {
+		t.Run(tc.code, func(t *testing.T) {
+			path := "/lib/" + tc.code + "101-02 - Artist - Song.mp3"
+			got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+			if got["brand"] != tc.want {
+				t.Errorf("disc prefix %q: brand = %q, want %q", tc.code, got["brand"], tc.want)
+			}
+			if got["disc-id"] != tc.code+"101" {
+				t.Errorf("disc prefix %q: disc-id = %q, want %q", tc.code, got["disc-id"], tc.code+"101")
+			}
+			tagPath := "/lib/Artist - Song (" + tc.code + " Karaoke).mp3"
+			tagGot := fieldMap(p.ParseMediaFields(tagPath, sdk.ParseProbe{}))
+			if tagGot["brand"] != tc.want {
+				t.Errorf("label tag %q: brand = %q, want %q", tc.code, tagGot["brand"], tc.want)
+			}
+		})
+	}
+}

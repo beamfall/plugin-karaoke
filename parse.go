@@ -69,6 +69,15 @@ var knownBrands = map[string]string{
 	"PHM": "Pop Hits Monthly",
 	"THM": "Top Hits Monthly",
 	"SBI": "SBI Karaoke",
+	"DK":  "DK Karaoke",
+	"KV":  "Karaoke Version",
+	"ZM":  "Zoom Karaoke",
+	"LG":  "Legend Karaoke",
+	"MM":  "Music Maestro",
+	"SG":  "Sweet Georgia Brown",
+	"PR":  "Priddis",
+	"EK":  "Easy Karaoke",
+	"MRH": "Mr. Entertainer",
 }
 
 var (
