@@ -113,21 +113,22 @@ func detectCJK(data []byte) (string, bool) {
 }
 
 func hasLatinWordAfterHighByte(data []byte, shiftJIS bool) bool {
+	previousLetter := false
 	for i := 0; i < len(data); {
 		b := data[i]
-		if b < 0x80 {
+		// Halfwidth kana are single bytes even between ASCII letters.
+		// They don't count toward detectCJK's two-character threshold.
+		if b < 0x80 || (shiftJIS && b >= 0xA1 && b <= 0xDF) {
+			previousLetter = isASCIILetter(b)
 			i++
 			continue
 		}
-		// A single trailing letter can finish an accented word (très).
-		// Check both sides before treating the accent as a lead or kana.
-		if b >= 0xC0 && i > 0 && i+1 < len(data) && isASCIILetter(data[i-1]) && isASCIILetter(data[i+1]) {
+		// An accent or smart apostrophe may precede just one letter
+		// (très, it's). A previous pair's trail is not a standalone letter.
+		if previousLetter && (b >= 0xC0 || b == 0x92) && i+1 < len(data) && isASCIILetter(data[i+1]) {
 			return true
 		}
-		if shiftJIS && b >= 0xA1 && b <= 0xDF {
-			i++
-			continue
-		}
+		previousLetter = false
 		// ASCII letters are valid Shift-JIS trails (e.g. 8A 79 in 音楽ABC).
 		// Only exempt the lower lead range: E0-EF also encode accented
 		// Windows-1252 letters, so keep checking those for words like Frère.

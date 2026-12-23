@@ -122,12 +122,19 @@ func TestParseLRCNegativeOffsetAndLegacyEncoding(t *testing.T) {
 func TestParseLRCAmbiguousLegacyText(t *testing.T) {
 	for raw, want := range map[string]string{
 		"tr\xe8s tr\xe8s":                  "très très",
+		"It\x92s John\x92s":                "It’s John’s",
+		"don\x92t stop believin\x92":       "don’t stop believin’",
+		"gro\xdfe gro\xdfe":                "große große",
+		"A\xc0B A\xc0B":                    "AÀB AÀB",
 		"d\xe9j\xe0 vu, d\xe9j\xe0 vu":     "déjà vu, déjà vu",
 		"\xa4\xa4\xa4\xe5":                 "中文",    // Big5; GBK would yield いゅ.
 		"\xa4\xa4\xa4\xe5\xb0\xea\xbb\x79": "中文國語",  // Big5 with two more pairs also valid as GBK Han.
 		"\xd6\xd0\xce\xc4":                 "中文",    // GBK
 		"\xb1\xb1\xbe\xa9":                 "北京",    // GBK
 		"\x89\xb9\x8a\x79ABC":              "音楽ABC", // Shift-JIS
+		"\x8a\x79\x92\x73":                 "楽痴",    // 79 is a trail, not an ASCII word before 92.
+		"\x93\x8c\x8b\x9eA\xc0B":           "東京AﾀB",
+		"A\xdfBC\x93\x8c\x8b\x9e":          "AﾟBC東京",
 	} {
 		lrc, err := ParseLRC([]byte("[00:01.00]" + raw + "\n"))
 		if err != nil || len(lrc.Lyrics.Lines) != 1 || lrc.Lyrics.Lines[0].Text != want {

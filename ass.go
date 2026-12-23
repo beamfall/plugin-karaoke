@@ -81,7 +81,7 @@ func RenderASS(l Lyrics) string {
 			style = assSingerStyles[SingerOne]
 		}
 		fmt.Fprintf(&b, "Dialogue: 0,%s,%s,%s,,0,0,%d,,%s\n",
-			assTime(show), assTime(end), style, margin, assLineText(line, show, l.Sync == SyncLine))
+			assTime(show), assTime(end), style, margin, assLineText(line, show, l.Sync == SyncLine || line.WholeLine))
 	}
 	return b.String()
 }
@@ -232,6 +232,7 @@ func ParseASS(data []byte) (Lyrics, error) {
 			Singer:    singer,
 			Text:      cleanText,
 			Syllables: syllables,
+			WholeLine: !hasKaraoke,
 		})
 	}
 

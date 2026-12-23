@@ -48,6 +48,26 @@ func TestRenderASSWordTimed(t *testing.T) {
 	}
 }
 
+func TestRenderASSMixedTiming(t *testing.T) {
+	lyrics, err := ParseASS([]byte(`[Events]
+Dialogue: 0,0:00:00.00,0:00:02.00,One,,0,0,0,,{\i1}Plain line
+Dialogue: 0,0:00:02.00,0:00:04.00,Two,,0,0,0,,{\kf200}Sung
+Dialogue: 0,0:00:04.00,0:00:06.00,One,,0,0,0,,Plain again`))
+	if err != nil || lyrics.Sync != SyncWord {
+		t.Fatalf("sync=%q err=%v", lyrics.Sync, err)
+	}
+	got := dialogues(RenderASS(lyrics))
+	want := []string{`{\k0}{\k200}Plain line`, `{\k150}{\kf200}Sung`, `{\k150}{\k200}Plain again`}
+	if len(got) != len(want) {
+		t.Fatalf("dialogues = %v", got)
+	}
+	for i, suffix := range want {
+		if !strings.HasSuffix(got[i], suffix) {
+			t.Errorf("dialogue %q should end with %q", got[i], suffix)
+		}
+	}
+}
+
 func TestRenderASSLineTimedAndRows(t *testing.T) {
 	lines := []LyricLine{}
 	for i := range 3 {
