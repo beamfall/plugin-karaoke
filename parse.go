@@ -380,7 +380,7 @@ func fromFileName(path string) nameFacts {
 		facts.discID = m[1] + m[2]
 		facts.track = atoi(m[3])
 		stem = m[4]
-	} else if m := reDiscOnlyPrefix.FindStringSubmatch(stem); m != nil && strings.Contains(m[3], " - ") {
+	} else if m := reDiscOnlyPrefix.FindStringSubmatch(stem); m != nil && knownBrands[m[1]] != "" && strings.Contains(m[3], " - ") {
 		facts.discID = m[1] + m[2]
 		stem = m[3]
 	} else if folder := discID(filepath.Base(filepath.Dir(path))); folder != "" {
@@ -412,17 +412,20 @@ func fromFileName(path string) nameFacts {
 
 // stripTrailingMeta peels trailing parenthesized disc ID, track, and known
 // brand tokens produced by naming presets (for example "(SC8125) (03) (Sound Choice)"
-// or "(SC8125-03)"). Unrecognized parentheticals such as "(Radio Version)" stop
-// the scan and remain part of the title.
+// or "(SC8125-03)"). Unrecognized parentheticals such as "(Radio Version)" or
+// an unknown brand name are preserved in place without blocking extraction of
+// disc ID and track groups that precede them.
 func stripTrailingMeta(stem string, hasDisc bool) (cleaned, parsedDisc string, track int, brand string) {
 	cleaned = strings.TrimSpace(stem)
 	var pendingTrack int
 	var pendingTrackRaw string
+	var kept []string
 	for strings.HasSuffix(cleaned, ")") {
 		open := strings.LastIndex(cleaned, " (")
 		if open < 0 {
 			break
 		}
+		raw := cleaned[open:]
 		inner := strings.TrimSpace(cleaned[open+2 : len(cleaned)-1])
 		rest := strings.TrimSpace(cleaned[:open])
 		switch {
@@ -442,24 +445,27 @@ func stripTrailingMeta(stem string, hasDisc bool) (cleaned, parsedDisc string, t
 			cleaned = rest
 		case reParenTrack.MatchString(inner) && pendingTrack == 0 && track == 0:
 			pendingTrack = atoi(inner)
-			pendingTrackRaw = cleaned[open:]
+			pendingTrackRaw = raw
 			cleaned = rest
 		default:
 			if canon, ok := knownBrandNames[strings.ToLower(inner)]; ok && brand == "" {
 				brand = canon
 				cleaned = rest
 			} else {
-				goto done
+				kept = append(kept, raw)
+				cleaned = rest
 			}
 		}
 	}
-done:
 	if pendingTrack > 0 {
 		if hasDisc || parsedDisc != "" {
 			track = pendingTrack
 		} else {
 			cleaned += pendingTrackRaw
 		}
+	}
+	for i := len(kept) - 1; i >= 0; i-- {
+		cleaned += kept[i]
 	}
 	return cleaned, parsedDisc, track, brand
 }

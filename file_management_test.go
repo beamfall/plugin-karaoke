@@ -221,4 +221,30 @@ func TestFileManagementPresetRoundTripParse(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("artist-folders unknown brand still recovers disc and track", func(t *testing.T) {
+		tmpl, err := filetemplate.Parse(presets["artist-folders"].Template)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		rendered := tmpl.Render(filetemplate.Context{
+			Title: "Africa",
+			Ext:   "mp3",
+			MediaFields: map[string]string{
+				"artist":  "Toto",
+				"disc-id": "ZZK123",
+				"track":   "3",
+				"brand":   "Indie Karaoke Co",
+			},
+		})
+		fullPath := "/lib/" + rendered.Path
+		parsed, ok := p.Parse(fullPath, sdk.ParseProbe{})
+		if !ok || parsed.Index != 3 {
+			t.Fatalf("Parse(%q) = %+v ok=%v", fullPath, parsed, ok)
+		}
+		fields := fieldMap(p.ParseMediaFields(fullPath, sdk.ParseProbe{}))
+		if fields["artist"] != "Toto" || fields["disc-id"] != "ZZK123" || fields["track"] != "03" {
+			t.Fatalf("fields = %v, want artist=Toto disc-id=ZZK123 track=03", fields)
+		}
+	})
 }
