@@ -252,3 +252,44 @@ func TestComposedPicture(t *testing.T) {
 		}
 	}
 }
+
+func TestCaseFoldedDiscIDsAndMixedCaseSidecars(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"sc8125/03 - Toto - Africa.mp3": "",
+		"sc8125/03 - Toto - Africa.Cdg": cdgBytes,
+		"lrc/song.ogg":                  "",
+		"lrc/song.Lrc":                  "[00:01.00]mixed case lrc\n",
+		"txt/us.mp3":                    "",
+		"txt/us.Txt":                    strings.Replace(ultraStarSong, "queen.mp3", "us.mp3", 1),
+	})
+	p := karaoke.New()
+
+	parsed, ok := p.Parse(filepath.Join(dir, "sc8125/03 - Toto - Africa.mp3"), sdk.ParseProbe{})
+	if !ok || parsed.Class != karaoke.ClassCDG || parsed.Index != 3 {
+		t.Fatalf("mixed-case cdg/disc = %+v ok=%v", parsed, ok)
+	}
+	fields := fieldMap(p.ParseMediaFields(filepath.Join(dir, "sc8125/03 - Toto - Africa.mp3"), sdk.ParseProbe{}))
+	if fields["disc-id"] != "SC8125" || fields["brand"] != "Sound Choice" {
+		t.Fatalf("fields = %+v, want SC8125 / Sound Choice", fields)
+	}
+
+	parsed, ok = p.Parse(filepath.Join(dir, "lrc/song.ogg"), sdk.ParseProbe{})
+	if !ok || parsed.Class != karaoke.ClassLRC {
+		t.Fatalf("mixed-case lrc = %+v ok=%v", parsed, ok)
+	}
+
+	parsed, ok = p.Parse(filepath.Join(dir, "txt/us.mp3"), sdk.ParseProbe{})
+	if !ok || parsed.Class != karaoke.ClassUltraStar {
+		t.Fatalf("mixed-case txt = %+v ok=%v", parsed, ok)
+	}
+
+	// Lowercase disc-track prefix in filename.
+	parsed, ok = p.Parse("/lib/sf001-04 - Artist - Song.mp3", sdk.ParseProbe{})
+	if !ok || parsed.Index != 4 {
+		t.Fatalf("lowercase prefix = %+v ok=%v", parsed, ok)
+	}
+	fields = fieldMap(p.ParseMediaFields("/lib/sf001-04 - Artist - Song.mp3", sdk.ParseProbe{}))
+	if fields["disc-id"] != "SF001" || fields["brand"] != "Sunfly" {
+		t.Fatalf("lowercase prefix fields = %+v, want SF001 / Sunfly", fields)
+	}
+}

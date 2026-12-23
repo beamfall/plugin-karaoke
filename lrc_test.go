@@ -223,3 +223,27 @@ func TestParseLRCHugeOffsetDoesNotOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLRCPreservesSimultaneousDuetLines(t *testing.T) {
+	lrc, err := ParseLRC([]byte(
+		"[00:05.00]M: Lead part\n" +
+			"[00:05.00]F: Harmony part\n" +
+			"[00:05.00]F: Translation dropped\n" +
+			"[00:10.00]D: Together\n",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lrc.Lyrics.Lines) != 3 {
+		t.Fatalf("line count = %d, want 3: %+v", len(lrc.Lyrics.Lines), lrc.Lyrics.Lines)
+	}
+	if got := lrc.Lyrics.Lines[0]; got.Singer != SingerOne || got.Text != "Lead part" {
+		t.Errorf("line 0 = %+v", got)
+	}
+	if got := lrc.Lyrics.Lines[1]; got.Singer != SingerTwo || got.Text != "Harmony part" {
+		t.Errorf("line 1 = %+v", got)
+	}
+	if got := lrc.Lyrics.Lines[2]; got.Singer != SingerBoth || got.Text != "Together" {
+		t.Errorf("line 2 = %+v", got)
+	}
+}

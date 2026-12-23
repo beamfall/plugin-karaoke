@@ -1,2 +1,2 @@
 ## Integration
-- [ ] Verify filename, sidecar, duet and field lock behavior and measure package coverage.
+- [x] Verify filename, sidecar, duet and field lock behavior and measure package coverage.

@@ -75,9 +75,9 @@ var (
 	// "SC8125-03 - Artist - Title": a disc ID (2–6 capital letters, digits,
 	// optional letter suffix) and a track, then " - ". The track is required
 	// so a band name like "UB40 - Red Red Wine" is not read as a disc.
-	reDiscTrackPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)[-. ](\d{1,3}) *- +(.+)$`)
+	reDiscTrackPrefix = regexp.MustCompile(`(?i)^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)[-. ](\d{1,3}) *- +(.+)$`)
 	// A bare disc ID: a folder name or an album tag ("SC8125", "SF 001").
-	reDiscID = regexp.MustCompile(`^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)$`)
+	reDiscID = regexp.MustCompile(`(?i)^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)$`)
 	// "03 - Artist - Title" inside a disc folder.
 	reLeadingTrack = regexp.MustCompile(`^(\d{1,3}) *[-.] +(.+)$`)
 	// Bracketed karaoke markers in a title or file name.
@@ -309,7 +309,7 @@ func fromFileName(path string) nameFacts {
 	stem = reKaraokeSuffix.ReplaceAllString(stem, "")
 
 	if m := reDiscTrackPrefix.FindStringSubmatch(stem); m != nil {
-		facts.discID = m[1] + m[2]
+		facts.discID = strings.ToUpper(m[1] + m[2])
 		facts.track = atoi(m[3])
 		stem = m[4]
 	} else if folder := discID(filepath.Base(filepath.Dir(path))); folder != "" {
@@ -393,7 +393,7 @@ func discID(s string) string {
 	if m == nil {
 		return ""
 	}
-	return m[1] + m[2]
+	return strings.ToUpper(m[1] + m[2])
 }
 
 // discPrefix is the leading capital letters of a normalized disc ID

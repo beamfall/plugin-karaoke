@@ -133,10 +133,20 @@ func ultraStarNaming(path string, found *sidecars) {
 	}
 }
 
-// siblingPath returns stem+"."+ext in lower or upper case, whichever exists as
-// a regular file.
+// siblingPath returns stem+"."+ext in any case, whichever exists as a regular
+// file.
 func siblingPath(stem, ext string) (string, bool) {
-	for _, candidate := range []string{stem + "." + ext, stem + "." + strings.ToUpper(ext)} {
+	// All three extensions are three ASCII letters. Probe the eight spellings
+	// in constant space, without listing a large library for each track.
+	upper := strings.ToUpper(ext)
+	for _, mask := range [...]int{0, 7, 1, 2, 3, 4, 5, 6} {
+		suffix := []byte(ext)
+		for i := range suffix {
+			if mask&(1<<i) != 0 {
+				suffix[i] = upper[i]
+			}
+		}
+		candidate := stem + "." + string(suffix)
 		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
 			return candidate, true
 		}
