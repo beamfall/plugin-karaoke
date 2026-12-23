@@ -1,6 +1,7 @@
 package karaoke_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -368,13 +369,49 @@ func TestExpandedKnownBrandCodes(t *testing.T) {
 func TestParseTrailingMetaAndBrandTags(t *testing.T) {
 	p := karaoke.New()
 	t.Run("numeric title groups stay in place", func(t *testing.T) {
-		for _, title := range []string{"Song (Live) (1)", "Song (0)", "Song (1) (Live) (2)"} {
+		for _, title := range []string{"Song (Live) (1)", "Song (0)", "Song (1) (Live) (2)", "Song (UB40)", "Song (ZZK123)"} {
 			for _, suffix := range []string{"", " (SC8125) (03)"} {
 				parsed, ok := p.Parse("/lib/Artist - "+title+suffix+".mp3", sdk.ParseProbe{})
 				if !ok || parsed.Title != title {
 					t.Errorf("Parse(%q) = %+v ok=%v", title+suffix, parsed, ok)
 				}
+				fields := fieldMap(p.ParseMediaFields("/lib/Artist - "+title+suffix+".mp3", sdk.ParseProbe{}))
+				if suffix == "" && fields["disc-id"] != "" || suffix != "" && (fields["disc-id"] != "SC8125" || parsed.Index != 3) {
+					t.Errorf("Parse(%q) fields = %v", title+suffix, fields)
+				}
 			}
+		}
+	})
+	t.Run("filename tracks match tag range", func(t *testing.T) {
+		maxTrack := strconv.Itoa(math.MaxInt)
+		for number, want := range map[string]int{"1000": 1000, maxTrack: math.MaxInt, maxTrack + "0": 0} {
+			probe := sdk.ParseProbe{Tags: map[string]string{"album": "SC8125", "track": number}}
+			if parsed, ok := p.Parse("/lib/Toto - Africa.mp3", probe); !ok || parsed.Index != want {
+				t.Fatalf("tag track %s: %+v ok=%v", number, parsed, ok)
+			}
+			for _, path := range []string{
+				"SC8125-" + number + " - Toto - Africa.mp3",
+				"SC8125/" + number + " - Toto - Africa.mp3",
+				"Toto - Africa (SC8125-" + number + ").mp3",
+				"Toto - Africa (SC8125) (" + number + ").mp3",
+				"(SC8125) - Track=" + number + " - Toto - Africa.mp3",
+				"Toto - Africa (Disc=SC8125) (Track=" + number + ").mp3",
+				"Disc=SC8125/Track=" + number + " - Toto - Africa.mp3",
+				"Disc=SC8125 - Track=" + number + " - Toto - Africa.mp3",
+			} {
+				parsed, ok := p.Parse("/lib/"+path, sdk.ParseProbe{})
+				if !ok || parsed.Index != want || (want > 0 && parsed.Title != "Africa") {
+					t.Errorf("Parse(%q) = %+v ok=%v", path, parsed, ok)
+				}
+			}
+		}
+	})
+	t.Run("numeric title with a hyphen stays with the artist", func(t *testing.T) {
+		path := "/lib/UB40 - 123 - Live.mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		fields := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if !ok || parsed.Title != "123 - Live" || fields["artist"] != "UB40" || fields["disc-id"] != "" {
+			t.Fatalf("Parse = %+v ok=%v fields=%v", parsed, ok, fields)
 		}
 	})
 	t.Run("SAT disc without track keeps numeric artist", func(t *testing.T) {

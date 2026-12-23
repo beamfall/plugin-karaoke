@@ -1,6 +1,8 @@
 package karaoke_test
 
 import (
+	"math"
+	"strconv"
 	"testing"
 
 	sdk "github.com/beamfall/plugin-sdk"
@@ -30,7 +32,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"brand":   "Sound Choice",
 				},
 			},
-			WantPath: "Toto/Toto - Africa (SC8125) (03) (Brand=Sound Choice).mp3",
+			WantPath: "Toto/Toto - Africa (Disc=SC8125) (Track=03) (Brand=Sound Choice).mp3",
 		},
 		{
 			Name:     "artist-folders disc without track",
@@ -43,7 +45,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"disc-id": "SC8125",
 				},
 			},
-			WantPath: "Toto/Toto - Africa (SC8125).mp3",
+			WantPath: "Toto/Toto - Africa (Disc=SC8125).mp3",
 		},
 		{
 			Name:     "artist-folders optional blocks collapse",
@@ -80,7 +82,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"brand":   "Sound Choice",
 				},
 			},
-			WantPath: "(SC8125) - Track=03 - Toto - Africa (Brand=Sound Choice).mp3",
+			WantPath: "Disc=SC8125 - Track=03 - Toto - Africa (Brand=Sound Choice).mp3",
 		},
 		{
 			Name:     "kj-standard-sat disc without track",
@@ -93,7 +95,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"disc-id": "SC8125",
 				},
 			},
-			WantPath: "(SC8125) - Toto - Africa.mp3",
+			WantPath: "Disc=SC8125 - Toto - Africa.mp3",
 		},
 		{
 			Name:     "kj-standard-sat without disc or brand",
@@ -149,7 +151,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"brand":   "Karaoke Version",
 				},
 			},
-			WantPath: "Queen - Bohemian Rhapsody/Queen - Bohemian Rhapsody (KV104) (02) (Brand=Karaoke Version).mp3",
+			WantPath: "Queen - Bohemian Rhapsody/Queen - Bohemian Rhapsody (Disc=KV104) (Track=02) (Brand=Karaoke Version).mp3",
 		},
 		{
 			Name:     "ultrastar-folder dedicated song directory",
@@ -227,6 +229,8 @@ func TestFileManagementPresetRoundTripParse(t *testing.T) {
 		index              int
 	}{
 		{"ZZK123", "03", "Indie Karaoke Co", 3},
+		{"UB40", "1000", "", 1000},
+		{"ZZK123", strconv.Itoa(math.MaxInt), "", math.MaxInt},
 		{"ZZK123", "", "Indie", 0},
 		{"ZZK123", "", "", 0},
 		{"SC8125", "03", "Custom Karaoke", 3},
@@ -240,7 +244,7 @@ func TestFileManagementPresetRoundTripParse(t *testing.T) {
 					t.Fatalf("Parse: %v", err)
 				}
 				rendered := tmpl.Render(filetemplate.Context{
-					Title: "123 - Live",
+					Title: "123 - Live (UB40)",
 					Ext:   "mp3",
 					MediaFields: map[string]string{
 						"artist":  "UB40",
@@ -251,7 +255,7 @@ func TestFileManagementPresetRoundTripParse(t *testing.T) {
 				})
 				fullPath := "/lib/" + rendered.Path
 				parsed, ok := p.Parse(fullPath, sdk.ParseProbe{})
-				if !ok || parsed.Index != tc.index || parsed.Title != "123 - Live" {
+				if !ok || parsed.Index != tc.index || parsed.Title != "123 - Live (UB40)" {
 					t.Fatalf("Parse(%q) = %+v ok=%v", fullPath, parsed, ok)
 				}
 				fields := fieldMap(p.ParseMediaFields(fullPath, sdk.ParseProbe{}))
