@@ -80,13 +80,33 @@ var knownBrands = map[string]string{
 	"MRH": "Mr. Entertainer",
 }
 
+// knownBrandNames maps lowercased canonical brand names back to their canonical
+// form so trailing parenthesized brand markers produced by naming presets
+// round-trip cleanly without stripping unrelated title parentheticals.
+var knownBrandNames = func() map[string]string {
+	m := make(map[string]string, len(knownBrands))
+	for _, name := range knownBrands {
+		m[strings.ToLower(name)] = name
+	}
+	return m
+}()
+
 var (
-	// "SC8125-03 - Artist - Title": a disc ID (2–6 capital letters, digits,
-	// optional letter suffix) and a track, then " - ". The track is required
-	// so a band name like "UB40 - Red Red Wine" is not read as a disc.
-	reDiscTrackPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)[-. ](\d{1,3}) *- +(.+)$`)
+	// "SC8125-03 - Artist - Title" or "SC8125 - 03 - Artist - Title": a disc ID
+	// (2–6 capital letters, digits, optional letter suffix) and a track, then
+	// " - ". The track is required so a band name like "UB40 - Red Red Wine" is
+	// not read as a disc.
+	reDiscTrackPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)(?:\s*-\s*|[-. ])(\d{1,3}) *- +(.+)$`)
+	// "SC8125 - Artist - Title": a disc ID with no track, accepted only when
+	// the remainder still contains " - " (Artist - Title) so "UB40 - Red Red Wine"
+	// is never mistaken for a disc ID.
+	reDiscOnlyPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?) *- +(.+)$`)
 	// A bare disc ID: a folder name or an album tag ("SC8125", "SF 001").
 	reDiscID = regexp.MustCompile(`^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)$`)
+	// Trailing parenthesized "(SC8125-03)" produced by compact disc-track presets.
+	reParenDiscTrack = regexp.MustCompile(`^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)-(\d{1,3})$`)
+	// Trailing parenthesized track number "(03)" paired with a disc ID.
+	reParenTrack = regexp.MustCompile(`^\d{1,3}$`)
 	// "03 - Artist - Title" inside a disc folder.
 	reLeadingTrack = regexp.MustCompile(`^(\d{1,3}) *[-.] +(.+)$`)
 	// Bracketed karaoke markers in a title or file name.
@@ -309,7 +329,15 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	if prefix := discPrefix(s.discID); prefix != "" {
 		s.brand = knownBrands[prefix]
 	}
-	s.brand = firstNonEmpty(s.brand, marks.brand)
+	tagBrand := firstNonEmpty(
+		tags["TPUB"],
+		tags["ORGANIZATION"],
+		tags["----:com.apple.iTunes:LABEL"],
+		tags["publisher"],
+		tags["organization"],
+		tags["label"],
+	)
+	s.brand = firstNonEmpty(tagBrand, s.brand, marks.brand)
 
 	if s.year == 0 {
 		s.year = tagYear(firstNonEmpty(tags["date"], tags["year"], tags["originaldate"]))
@@ -352,6 +380,9 @@ func fromFileName(path string) nameFacts {
 		facts.discID = m[1] + m[2]
 		facts.track = atoi(m[3])
 		stem = m[4]
+	} else if m := reDiscOnlyPrefix.FindStringSubmatch(stem); m != nil && strings.Contains(m[3], " - ") {
+		facts.discID = m[1] + m[2]
+		stem = m[3]
 	} else if folder := discID(filepath.Base(filepath.Dir(path))); folder != "" {
 		if m := reLeadingTrack.FindStringSubmatch(stem); m != nil {
 			facts.discID = folder
@@ -361,12 +392,76 @@ func fromFileName(path string) nameFacts {
 	}
 
 	stem, facts.marks = stripMarkers(stem)
+	stem, trailDisc, trailTrack, trailBrand := stripTrailingMeta(stem, facts.discID != "")
+	if facts.discID == "" && trailDisc != "" {
+		facts.discID = trailDisc
+	}
+	if facts.track == 0 && trailTrack > 0 {
+		facts.track = trailTrack
+	}
+	if facts.marks.brand == "" && trailBrand != "" {
+		facts.marks.brand = trailBrand
+	}
 	if artist, title, ok := strings.Cut(stem, " - "); ok {
 		facts.artist, facts.title = strings.TrimSpace(artist), strings.TrimSpace(title)
 	} else {
 		facts.title = strings.TrimSpace(stem)
 	}
 	return facts
+}
+
+// stripTrailingMeta peels trailing parenthesized disc ID, track, and known
+// brand tokens produced by naming presets (for example "(SC8125) (03) (Sound Choice)"
+// or "(SC8125-03)"). Unrecognized parentheticals such as "(Radio Version)" stop
+// the scan and remain part of the title.
+func stripTrailingMeta(stem string, hasDisc bool) (cleaned, parsedDisc string, track int, brand string) {
+	cleaned = strings.TrimSpace(stem)
+	var pendingTrack int
+	var pendingTrackRaw string
+	for strings.HasSuffix(cleaned, ")") {
+		open := strings.LastIndex(cleaned, " (")
+		if open < 0 {
+			break
+		}
+		inner := strings.TrimSpace(cleaned[open+2 : len(cleaned)-1])
+		rest := strings.TrimSpace(cleaned[:open])
+		switch {
+		case reParenDiscTrack.MatchString(inner):
+			m := reParenDiscTrack.FindStringSubmatch(inner)
+			if parsedDisc == "" {
+				parsedDisc = m[1] + m[2]
+			}
+			if track == 0 {
+				track = atoi(m[3])
+			}
+			cleaned = rest
+		case discID(inner) != "":
+			if parsedDisc == "" {
+				parsedDisc = discID(inner)
+			}
+			cleaned = rest
+		case reParenTrack.MatchString(inner) && pendingTrack == 0 && track == 0:
+			pendingTrack = atoi(inner)
+			pendingTrackRaw = cleaned[open:]
+			cleaned = rest
+		default:
+			if canon, ok := knownBrandNames[strings.ToLower(inner)]; ok && brand == "" {
+				brand = canon
+				cleaned = rest
+			} else {
+				goto done
+			}
+		}
+	}
+done:
+	if pendingTrack > 0 {
+		if hasDisc || parsedDisc != "" {
+			track = pendingTrack
+		} else {
+			cleaned += pendingTrackRaw
+		}
+	}
+	return cleaned, parsedDisc, track, brand
 }
 
 // tagLanguages are label-tag words that name the song's language rather

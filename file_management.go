@@ -12,13 +12,13 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			{
 				ID:          "artist-folders",
 				DisplayName: sdk.LocaleString{"en": "Artist Folders", "fr": "Dossiers par artiste"},
-				Template:    "{media.artist}/{media.artist} - {title}[ ({media.disc-id}-{media.track|pad:2})].{ext}",
+				Template:    "{media.artist}/{media.artist} - {title}[ ({media.disc-id})][ ({media.track|pad:2})][ ({media.brand})].{ext}",
 				Default:     true,
 			},
 			{
 				ID:          "kj-standard-sat",
 				DisplayName: sdk.LocaleString{"en": "KJ Standard (SAT)", "fr": "Standard KJ (SAT)"},
-				Template:    "[{media.disc-id}-{media.track|pad:2} - ]{media.artist} - {title}.{ext}",
+				Template:    "[{media.disc-id} - ][{media.track|pad:2} - ]{media.artist} - {title}[ ({media.brand})].{ext}",
 			},
 			{
 				ID:          "brand-disc-tree",
@@ -28,7 +28,7 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			{
 				ID:          "ultrastar-folder",
 				DisplayName: sdk.LocaleString{"en": "UltraStar Folder", "fr": "Dossier UltraStar"},
-				Template:    "{media.artist} - {title}/{media.artist} - {title}.{ext}",
+				Template:    "{media.artist} - {title}/{media.artist} - {title}[ ({media.disc-id})][ ({media.track|pad:2})][ ({media.brand})].{ext}",
 			},
 		},
 		CompanionSidecars: []sdk.CompanionSidecarSpec{

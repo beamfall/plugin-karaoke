@@ -18,7 +18,7 @@ func TestFileManagementConformance(t *testing.T) {
 
 	sdktest.RunFileManagementConformance(t, bundle, []sdktest.FileManagementFixture{
 		{
-			Name:     "artist-folders with disc and track",
+			Name:     "artist-folders with disc, track, and brand",
 			PresetID: "artist-folders",
 			Context: filetemplate.Context{
 				Title: "Africa",
@@ -27,12 +27,26 @@ func TestFileManagementConformance(t *testing.T) {
 					"artist":  "Toto",
 					"disc-id": "SC8125",
 					"track":   "3",
+					"brand":   "Sound Choice",
 				},
 			},
-			WantPath: "Toto/Toto - Africa (SC8125-03).mp3",
+			WantPath: "Toto/Toto - Africa (SC8125) (03) (Sound Choice).mp3",
 		},
 		{
-			Name:     "artist-folders optional disc collapses",
+			Name:     "artist-folders disc without track",
+			PresetID: "artist-folders",
+			Context: filetemplate.Context{
+				Title: "Africa",
+				Ext:   "mp3",
+				MediaFields: map[string]string{
+					"artist":  "Toto",
+					"disc-id": "SC8125",
+				},
+			},
+			WantPath: "Toto/Toto - Africa (SC8125).mp3",
+		},
+		{
+			Name:     "artist-folders optional blocks collapse",
 			PresetID: "artist-folders",
 			Context: filetemplate.Context{
 				Title: "Hello",
@@ -54,7 +68,7 @@ func TestFileManagementConformance(t *testing.T) {
 			WantMissingRequired: true,
 		},
 		{
-			Name:     "kj-standard-sat with disc and track",
+			Name:     "kj-standard-sat with disc, track, and brand",
 			PresetID: "kj-standard-sat",
 			Context: filetemplate.Context{
 				Title: "Africa",
@@ -63,12 +77,26 @@ func TestFileManagementConformance(t *testing.T) {
 					"artist":  "Toto",
 					"disc-id": "SC8125",
 					"track":   "3",
+					"brand":   "Sound Choice",
 				},
 			},
-			WantPath: "SC8125-03 - Toto - Africa.mp3",
+			WantPath: "SC8125 - 03 - Toto - Africa (Sound Choice).mp3",
 		},
 		{
-			Name:     "kj-standard-sat without disc",
+			Name:     "kj-standard-sat disc without track",
+			PresetID: "kj-standard-sat",
+			Context: filetemplate.Context{
+				Title: "Africa",
+				Ext:   "mp3",
+				MediaFields: map[string]string{
+					"artist":  "Toto",
+					"disc-id": "SC8125",
+				},
+			},
+			WantPath: "SC8125 - Toto - Africa.mp3",
+		},
+		{
+			Name:     "kj-standard-sat without disc or brand",
 			PresetID: "kj-standard-sat",
 			Context: filetemplate.Context{
 				Title: "Waterloo",
@@ -109,6 +137,21 @@ func TestFileManagementConformance(t *testing.T) {
 			WantPath: "ZZK123/01 - Elton John & Kiki Dee - Don't Go Breaking My Heart.mp3",
 		},
 		{
+			Name:     "ultrastar-folder with disc, track, and brand",
+			PresetID: "ultrastar-folder",
+			Context: filetemplate.Context{
+				Title: "Bohemian Rhapsody",
+				Ext:   "mp3",
+				MediaFields: map[string]string{
+					"artist":  "Queen",
+					"disc-id": "KV104",
+					"track":   "2",
+					"brand":   "Karaoke Version",
+				},
+			},
+			WantPath: "Queen - Bohemian Rhapsody/Queen - Bohemian Rhapsody (KV104) (02) (Karaoke Version).mp3",
+		},
+		{
 			Name:     "ultrastar-folder dedicated song directory",
 			PresetID: "ultrastar-folder",
 			Context: filetemplate.Context{
@@ -121,4 +164,61 @@ func TestFileManagementConformance(t *testing.T) {
 			WantPath: "Queen - Bohemian Rhapsody/Queen - Bohemian Rhapsody.mp3",
 		},
 	})
+}
+
+func TestFileManagementPresetRoundTripParse(t *testing.T) {
+	bundle := karaoke.Bundle()
+	presets := make(map[string]sdk.NamingPresetSpec, len(bundle.FileManagement.Presets))
+	for _, p := range bundle.FileManagement.Presets {
+		presets[p.ID] = p
+	}
+
+	ctx := filetemplate.Context{
+		Title: "Africa",
+		Ext:   "mp3",
+		MediaFields: map[string]string{
+			"artist":  "Toto",
+			"disc-id": "SC8125",
+			"track":   "3",
+			"brand":   "Sound Choice",
+		},
+	}
+
+	p := karaoke.New()
+	for _, presetID := range []string{"artist-folders", "kj-standard-sat", "brand-disc-tree", "ultrastar-folder"} {
+		t.Run(presetID, func(t *testing.T) {
+			tmpl, err := filetemplate.Parse(presets[presetID].Template)
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", presetID, err)
+			}
+			rendered := tmpl.Render(ctx)
+			if rendered.MissingRequired {
+				t.Fatalf("unexpected MissingRequired: %v", rendered.MissingTokens)
+			}
+			fullPath := "/lib/" + rendered.Path
+			parsed, ok := p.Parse(fullPath, sdk.ParseProbe{})
+			if !ok {
+				t.Fatalf("Parse(%q) returned ok=false", fullPath)
+			}
+			if parsed.Title != "Africa" {
+				t.Errorf("Title = %q, want Africa", parsed.Title)
+			}
+			if parsed.Index != 3 {
+				t.Errorf("Index = %d, want 3", parsed.Index)
+			}
+			fields := fieldMap(p.ParseMediaFields(fullPath, sdk.ParseProbe{}))
+			if fields["artist"] != "Toto" {
+				t.Errorf("artist = %q, want Toto", fields["artist"])
+			}
+			if fields["disc-id"] != "SC8125" {
+				t.Errorf("disc-id = %q, want SC8125", fields["disc-id"])
+			}
+			if fields["track"] != "03" {
+				t.Errorf("track = %q, want 03", fields["track"])
+			}
+			if fields["brand"] != "Sound Choice" {
+				t.Errorf("brand = %q, want Sound Choice", fields["brand"])
+			}
+		})
+	}
 }

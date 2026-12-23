@@ -364,3 +364,57 @@ func TestExpandedKnownBrandCodes(t *testing.T) {
 		})
 	}
 }
+
+func TestParseTrailingMetaAndBrandTags(t *testing.T) {
+	p := karaoke.New()
+	t.Run("trailing parenthesized disc-track", func(t *testing.T) {
+		path := "/lib/Toto/Toto - Africa (SC8125-03).mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Title != "Africa" || parsed.Index != 3 {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["artist"] != "Toto" || got["disc-id"] != "SC8125" || got["track"] != "03" || got["brand"] != "Sound Choice" {
+			t.Fatalf("fields = %v", got)
+		}
+	})
+	t.Run("trailing parenthesized disc only", func(t *testing.T) {
+		path := "/lib/Toto/Toto - Africa (SC8125).mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Title != "Africa" || parsed.Index != 0 {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["disc-id"] != "SC8125" || got["brand"] != "Sound Choice" {
+			t.Fatalf("fields = %v", got)
+		}
+	})
+	t.Run("trailing parenthesized brand without disc", func(t *testing.T) {
+		path := "/lib/Toto/Toto - Africa (Sound Choice).mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Title != "Africa" {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["brand"] != "Sound Choice" {
+			t.Fatalf("brand = %q, want Sound Choice", got["brand"])
+		}
+	})
+	t.Run("tag writeback brand keys read back", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			tags map[string]string
+		}{
+			{"id3v2 TPUB", map[string]string{"TPUB": "Karaoke Version"}},
+			{"vorbis ORGANIZATION", map[string]string{"ORGANIZATION": "Karaoke Version"}},
+			{"mp4 LABEL", map[string]string{"----:com.apple.iTunes:LABEL": "Karaoke Version"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := fieldMap(p.ParseMediaFields("/lib/Adele - Hello.mp3", sdk.ParseProbe{Tags: tc.tags}))
+				if got["brand"] != "Karaoke Version" {
+					t.Errorf("brand = %q, want Karaoke Version", got["brand"])
+				}
+			})
+		}
+	})
+}
