@@ -72,8 +72,8 @@ func legacyEncoding(declared string) encoding.Encoding {
 }
 
 // detectCJK attempts Shift-JIS, GBK, and Big5 decoding for undeclared legacy
-// files, accepting a candidate only when it decodes cleanly with at least two
-// CJK characters and no accented-word pattern typical of Windows-1252.
+// files, requiring a clean decode and at least two CJK characters beyond
+// those that could be Windows-1252 words.
 func detectCJK(data []byte) (string, bool) {
 	var best string
 	bestCount := 1 // Require at least two characters; prefer GBK on a Chinese tie.
@@ -82,9 +82,6 @@ func detectCJK(data []byte) (string, bool) {
 		simplifiedchinese.GBK,
 		traditionalchinese.Big5,
 	} {
-		if hasLatinWordAfterHighByte(data, enc == japanese.ShiftJIS) {
-			continue
-		}
 		decoded, err := enc.NewDecoder().Bytes(data)
 		if err != nil {
 			continue
@@ -102,6 +99,9 @@ func detectCJK(data []byte) (string, bool) {
 				cjk++
 			}
 		}
+		// Discount each ambiguous pair once, wherever it occurs. For example,
+		// A痴 can look like A’s, but 東京 still supports Shift-JIS on either side.
+		cjk -= ambiguousPairs(data, enc == japanese.ShiftJIS)
 		if cjk > bestCount {
 			if enc == japanese.ShiftJIS {
 				return s, true
@@ -112,36 +112,28 @@ func detectCJK(data []byte) (string, bool) {
 	return best, best != ""
 }
 
-func hasLatinWordAfterHighByte(data []byte, shiftJIS bool) bool {
+// ambiguousPairs walks character boundaries in a clean legacy decode. A trail
+// byte that looks like a letter is not the start of a Western word.
+func ambiguousPairs(data []byte, shiftJIS bool) int {
+	count := 0
 	previousLetter := false
-	for i := 0; i < len(data); {
+	for i := 0; i+1 < len(data); {
 		b := data[i]
-		// Halfwidth kana are single bytes even between ASCII letters.
-		// They don't count toward detectCJK's two-character threshold.
-		if b < 0x80 || (shiftJIS && b >= 0xA1 && b <= 0xDF) {
+		// GBK and Shift-JIS also accept 80 as a single byte.
+		if b <= 0x80 || (shiftJIS && b >= 0xA1 && b <= 0xDF) {
 			previousLetter = isASCIILetter(b)
 			i++
 			continue
 		}
-		// An accent or smart apostrophe may precede just one letter
-		// (très, it's). A previous pair's trail is not a standalone letter.
-		if previousLetter && (b >= 0xC0 || b == 0x92) && i+1 < len(data) && isASCIILetter(data[i+1]) {
-			return true
+		// Accents can start a word (ça) or occur within it (très).
+		// A smart apostrophe inside a word can also mimic a pair (It’s).
+		if isASCIILetter(data[i+1]) && (b >= 0xC0 || (b == 0x92 && previousLetter)) {
+			count++
 		}
 		previousLetter = false
-		// ASCII letters are valid Shift-JIS trails (e.g. 8A 79 in 音楽ABC).
-		// Only exempt the lower lead range: E0-EF also encode accented
-		// Windows-1252 letters, so keep checking those for words like Frère.
-		if shiftJIS && b >= 0x81 && b <= 0x9F {
-			i += 2
-			continue
-		}
-		if i+2 < len(data) && isASCIILetter(data[i+1]) && isASCIILetter(data[i+2]) {
-			return true
-		}
 		i += 2
 	}
-	return false
+	return count
 }
 
 func isASCIILetter(b byte) bool {

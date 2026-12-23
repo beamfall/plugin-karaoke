@@ -122,6 +122,8 @@ func TestParseLRCNegativeOffsetAndLegacyEncoding(t *testing.T) {
 func TestParseLRCAmbiguousLegacyText(t *testing.T) {
 	for raw, want := range map[string]string{
 		"tr\xe8s tr\xe8s":                  "très très",
+		"\xe7a va, \xe7a va":               "ça va, ça va",
+		"Fr\xe8re, tr\xe8s, \xe7a va":      "Frère, très, ça va",
 		"It\x92s John\x92s":                "It’s John’s",
 		"don\x92t stop believin\x92":       "don’t stop believin’",
 		"gro\xdfe gro\xdfe":                "große große",
@@ -135,6 +137,13 @@ func TestParseLRCAmbiguousLegacyText(t *testing.T) {
 		"\x8a\x79\x92\x73":                 "楽痴",    // 79 is a trail, not an ASCII word before 92.
 		"\x93\x8c\x8b\x9eA\xc0B":           "東京AﾀB",
 		"A\xdfBC\x93\x8c\x8b\x9e":          "AﾟBC東京",
+		"\x93\x8c\x8b\x9eA\x92s":           "東京A痴",
+		"A\x92s\x93\x8c\x8b\x9e":           "A痴東京",
+		"\x93\x8cA\x92s\x8b\x9e":           "東A痴京",
+		"\x93\x8c\x8b\x9eA\x92nB":          "東京A地B",
+		"A\x92nB\x93\x8c\x8b\x9e":          "A地B東京",
+		"A\xe8sB\x93\x8c\x8b\x9e":          "A鑚B東京",
+		"A\x92s\x93\x8c\x8b\x9eA\x92nB":    "A痴東京A地B",
 	} {
 		lrc, err := ParseLRC([]byte("[00:01.00]" + raw + "\n"))
 		if err != nil || len(lrc.Lyrics.Lines) != 1 || lrc.Lyrics.Lines[0].Text != want {
