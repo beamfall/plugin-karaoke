@@ -132,6 +132,51 @@ func TestParseUltraStarLegacyEncoding(t *testing.T) {
 	if song.Title != "Für dich" || song.Lyrics.Lines[0].Text != "für" {
 		t.Fatalf("decoded = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
 	}
+
+	// Undeclared Windows-1252 word ("über") must not be misread as CJK.
+	song, err = ParseUltraStar([]byte("#TITLE:\xfcber\n#BPM:100\n: 0 1 0 \xfcber\nE\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song.Title != "über" || song.Lyrics.Lines[0].Text != "über" {
+		t.Fatalf("undeclared cp1252 = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
+	}
+
+	// Shift-JIS (declared and undeclared fallback): "東京" = 93 8c 8b 9e.
+	for _, header := range []string{"#ENCODING:SHIFT_JIS\n", ""} {
+		raw := []byte("#TITLE:\x93\x8c\x8b\x9e\n" + header + "#BPM:100\n: 0 1 0 \x93\x8c\x8b\x9e\nE\n")
+		song, err = ParseUltraStar(raw)
+		if err != nil {
+			t.Fatalf("shift-jis (%q): %v", header, err)
+		}
+		if song.Title != "東京" || song.Lyrics.Lines[0].Text != "東京" {
+			t.Fatalf("shift-jis (%q) = %q / %q", header, song.Title, song.Lyrics.Lines[0].Text)
+		}
+	}
+
+	// GBK (declared and undeclared fallback): "北京" = b1 b1 be a9.
+	for _, header := range []string{"#ENCODING:GBK\n", ""} {
+		raw := []byte("#TITLE:\xb1\xb1\xbe\xa9\n" + header + "#BPM:100\n: 0 1 0 \xb1\xb1\xbe\xa9\nE\n")
+		song, err = ParseUltraStar(raw)
+		if err != nil {
+			t.Fatalf("gbk (%q): %v", header, err)
+		}
+		if song.Title != "北京" || song.Lyrics.Lines[0].Text != "北京" {
+			t.Fatalf("gbk (%q) = %q / %q", header, song.Title, song.Lyrics.Lines[0].Text)
+		}
+	}
+
+	// Big5 (declared and undeclared fallback): "台北" = a5 78 a5 5f.
+	for _, header := range []string{"#ENCODING:BIG5\n", ""} {
+		raw := []byte("#TITLE:\xa5\x78\xa5\x5f\n" + header + "#BPM:100\n: 0 1 0 \xa5\x78\xa5\x5f\nE\n")
+		song, err = ParseUltraStar(raw)
+		if err != nil {
+			t.Fatalf("big5 (%q): %v", header, err)
+		}
+		if song.Title != "台北" || song.Lyrics.Lines[0].Text != "台北" {
+			t.Fatalf("big5 (%q) = %q / %q", header, song.Title, song.Lyrics.Lines[0].Text)
+		}
+	}
 }
 
 func TestParseUltraStarRejects(t *testing.T) {

@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -17,10 +16,10 @@ const (
 	// and the scan runs for every file of a folder on every hook call.
 	maxFolderTxtBytes  = 256 << 10
 	maxFolderScanBytes = 2 << 20
-	// maxFolderEntries bounds the UltraStar folder scan. An UltraStar song
-	// folder holds a handful of files; a large flat folder is not one, and is
-	// not scanned per file.
-	maxFolderEntries = 64
+	// maxFolderTxtFiles bounds how many .txt files the UltraStar folder scan
+	// reads per hook call, keeping large flat folders bounded without
+	// aborting discovery when a folder holds many non-.txt media files.
+	maxFolderTxtFiles = 64
 	// cdgPacketBytes is the CD+G subcode packet size: a .cdg is a whole
 	// number of 24-byte packets.
 	cdgPacketBytes = 24
@@ -100,34 +99,30 @@ func sameName(header, base string) bool {
 	return strings.EqualFold(filepath.Base(filepath.FromSlash(header)), base)
 }
 
-// ultraStarNaming scans a small folder, in name order, for an UltraStar .txt
+// ultraStarNaming scans a folder, in name order, for an UltraStar .txt
 // whose #AUDIO or #VIDEO names path's file, and claims the first one found.
 func ultraStarNaming(path string, found *sidecars) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
-	folder, err := os.Open(dir)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	defer func() { _ = folder.Close() }()
-	entries, err := folder.ReadDir(maxFolderEntries + 1)
-	if err != nil && err != io.EOF || len(entries) > maxFolderEntries {
-		return
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	budget := maxFolderScanBytes
+	txtRead := 0
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !strings.EqualFold(strings.TrimPrefix(filepath.Ext(entry.Name()), "."), extTXT) {
 			continue
 		}
+		if txtRead >= maxFolderTxtFiles || budget <= 0 {
+			return
+		}
+		txtRead++
 		data, ok := readBounded(filepath.Join(dir, entry.Name()), min(maxFolderTxtBytes, budget))
 		budget -= len(data)
 		if !ok {
 			continue
 		}
 		if song, err := ParseUltraStar(data); err == nil && found.claim(&song, base, false) {
-			return
-		}
-		if budget <= 0 {
 			return
 		}
 	}

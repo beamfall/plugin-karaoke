@@ -44,7 +44,23 @@ func TestParseMediaFields(t *testing.T) {
 			name: "UltraStar duet: header metadata and singers",
 			path: filepath.Join(dir, "duet/song.mp3"),
 			want: map[string]string{"artist": "Kenny & Dolly", "language": "English", "genre": "Country",
-				"singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote},
+				"singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote, "bpm": "100"},
+		},
+		{
+			name: "bpm and year from tags",
+			path: "/lib/ABBA - Dancing Queen.mp3",
+			probe: sdk.ParseProbe{Tags: map[string]string{
+				"bpm": "100", "date": "1976-08-16",
+			}},
+			want: map[string]string{"artist": "ABBA", "bpm": "100", "year": "1976"},
+		},
+		{
+			name: "invalid bpm and year tags are omitted",
+			path: "/lib/ABBA - Waterloo.mp3",
+			probe: sdk.ParseProbe{Tags: map[string]string{
+				"bpm": "-5", "date": "not-a-year",
+			}},
+			want: map[string]string{"artist": "ABBA"},
 		},
 		{
 			name:  "video with markers: style-of artist and guide vocals",
@@ -175,6 +191,7 @@ func TestTimedLyrics(t *testing.T) {
 }
 
 func TestUltraStarFolderScanIsBounded(t *testing.T) {
+	// A folder with >64 non-.txt files still discovers its UltraStar .txt.
 	files := map[string]string{
 		"big/song.mp3":  "",
 		"big/other.txt": strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
@@ -184,8 +201,22 @@ func TestUltraStarFolderScanIsBounded(t *testing.T) {
 	}
 	dir := writeFiles(t, files)
 	parsed, _ := karaoke.New().Parse(filepath.Join(dir, "big/song.mp3"), sdk.ParseProbe{})
+	if parsed.Class != karaoke.ClassUltraStar {
+		t.Fatalf("folder with >64 non-txt entries: class = %q, want %q", parsed.Class, karaoke.ClassUltraStar)
+	}
+
+	// A folder with >64 .txt files stops scanning after 64 .txt files.
+	txtFiles := map[string]string{
+		"manytxt/song.mp3": "",
+		"manytxt/zzz.txt":  strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
+	}
+	for i := range 65 {
+		txtFiles["manytxt/other"+string(rune('a'+i%26))+string(rune('a'+i/26))+".txt"] = "not an ultrastar file\n"
+	}
+	txtDir := writeFiles(t, txtFiles)
+	parsed, _ = karaoke.New().Parse(filepath.Join(txtDir, "manytxt/song.mp3"), sdk.ParseProbe{})
 	if parsed.Class != karaoke.ClassBacking {
-		t.Fatalf("large folder was scanned: class = %q", parsed.Class)
+		t.Fatalf("folder with >64 txt entries: class = %q, want %q", parsed.Class, karaoke.ClassBacking)
 	}
 }
 

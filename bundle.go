@@ -122,6 +122,12 @@ func Bundle() sdk.Bundle {
 			// graphics, or video (the Sync* constants).
 			{Name: "lyrics-sync", Type: "text",
 				Label: sdk.LocaleString{"en": "Lyric Sync", "fr": "Synchronisation des paroles"}},
+			{Name: "bpm", Type: "text", Filterable: true, Sortable: true,
+				Label: sdk.LocaleString{"en": "BPM", "fr": "BPM"}},
+			{Name: "year", Type: "text", Filterable: true, Sortable: true,
+				Label: sdk.LocaleString{"en": "Year", "fr": "Année"}},
+			{Name: "key", Type: "text", Filterable: true, Sortable: true,
+				Label: sdk.LocaleString{"en": "Key", "fr": "Tonalité"}},
 		},
 		// Disc order walks a KJ's printed songbook: label, then disc, then track.
 		MediaSorts: []sdk.MediaSortSpec{{Name: "disc-order",
