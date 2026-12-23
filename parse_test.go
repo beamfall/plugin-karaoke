@@ -367,6 +367,35 @@ func TestExpandedKnownBrandCodes(t *testing.T) {
 
 func TestParseTrailingMetaAndBrandTags(t *testing.T) {
 	p := karaoke.New()
+	t.Run("numeric title groups stay in place", func(t *testing.T) {
+		for _, title := range []string{"Song (Live) (1)", "Song (0)", "Song (1) (Live) (2)"} {
+			for _, suffix := range []string{"", " (SC8125) (03)"} {
+				parsed, ok := p.Parse("/lib/Artist - "+title+suffix+".mp3", sdk.ParseProbe{})
+				if !ok || parsed.Title != title {
+					t.Errorf("Parse(%q) = %+v ok=%v", title+suffix, parsed, ok)
+				}
+			}
+		}
+	})
+	t.Run("SAT disc without track keeps numeric artist", func(t *testing.T) {
+		got := fieldMap(p.ParseMediaFields("/lib/(ZZK123) - 311 - Amber.mp3", sdk.ParseProbe{}))
+		if got["artist"] != "311" || got["track"] != "" || got["disc-id"] != "ZZK123" {
+			t.Fatalf("fields = %v", got)
+		}
+	})
+	t.Run("LRC album supplies missing disc", func(t *testing.T) {
+		dir := writeFiles(t, map[string]string{
+			"Toto - Africa.mp3": "",
+			"Toto - Africa.lrc": "[al:SC8125]\n[00:01.00]lyrics\n",
+		})
+		for album, want := range map[string]string{"": "SC8125", "Other album": "SC8125", "SF001": "SF001"} {
+			probe := sdk.ParseProbe{Tags: map[string]string{"album": album, "track": "3"}}
+			got := fieldMap(p.ParseMediaFields(filepath.Join(dir, "Toto - Africa.mp3"), probe))
+			if got["disc-id"] != want || got["track"] != "03" {
+				t.Errorf("album %q: fields = %v, want disc %s track 03", album, got, want)
+			}
+		}
+	})
 	t.Run("trailing parenthesized disc-track", func(t *testing.T) {
 		path := "/lib/Toto/Toto - Africa (SC8125-03).mp3"
 		parsed, ok := p.Parse(path, sdk.ParseProbe{})

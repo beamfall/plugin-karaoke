@@ -30,7 +30,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"brand":   "Sound Choice",
 				},
 			},
-			WantPath: "Toto/Toto - Africa (SC8125) (03) (Sound Choice).mp3",
+			WantPath: "Toto/Toto - Africa (SC8125) (03) (Brand=Sound Choice).mp3",
 		},
 		{
 			Name:     "artist-folders disc without track",
@@ -80,7 +80,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"brand":   "Sound Choice",
 				},
 			},
-			WantPath: "SC8125 - 03 - Toto - Africa (Sound Choice).mp3",
+			WantPath: "(SC8125) - 03 - Toto - Africa (Brand=Sound Choice).mp3",
 		},
 		{
 			Name:     "kj-standard-sat disc without track",
@@ -93,7 +93,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"disc-id": "SC8125",
 				},
 			},
-			WantPath: "SC8125 - Toto - Africa.mp3",
+			WantPath: "(SC8125) - Toto - Africa.mp3",
 		},
 		{
 			Name:     "kj-standard-sat without disc or brand",
@@ -149,7 +149,7 @@ func TestFileManagementConformance(t *testing.T) {
 					"brand":   "Karaoke Version",
 				},
 			},
-			WantPath: "Queen - Bohemian Rhapsody/Queen - Bohemian Rhapsody (KV104) (02) (Karaoke Version).mp3",
+			WantPath: "Queen - Bohemian Rhapsody/Queen - Bohemian Rhapsody (KV104) (02) (Brand=Karaoke Version).mp3",
 		},
 		{
 			Name:     "ultrastar-folder dedicated song directory",
@@ -222,29 +222,39 @@ func TestFileManagementPresetRoundTripParse(t *testing.T) {
 		})
 	}
 
-	t.Run("artist-folders unknown brand still recovers disc and track", func(t *testing.T) {
-		tmpl, err := filetemplate.Parse(presets["artist-folders"].Template)
-		if err != nil {
-			t.Fatalf("Parse: %v", err)
-		}
-		rendered := tmpl.Render(filetemplate.Context{
-			Title: "Africa",
-			Ext:   "mp3",
-			MediaFields: map[string]string{
-				"artist":  "Toto",
-				"disc-id": "ZZK123",
-				"track":   "3",
-				"brand":   "Indie Karaoke Co",
-			},
+	for _, tc := range []struct {
+		preset, disc, track, brand string
+		index                      int
+	}{
+		{"artist-folders", "ZZK123", "03", "Indie Karaoke Co", 3},
+		{"kj-standard-sat", "ZZK123", "", "", 0},
+		{"kj-standard-sat", "SC8125", "03", "Custom Karaoke", 3},
+		{"ultrastar-folder", "", "", "Indie_Karaoke Co", 0},
+	} {
+		t.Run(tc.preset+" custom metadata", func(t *testing.T) {
+			tmpl, err := filetemplate.Parse(presets[tc.preset].Template)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			rendered := tmpl.Render(filetemplate.Context{
+				Title: "Africa",
+				Ext:   "mp3",
+				MediaFields: map[string]string{
+					"artist":  "Toto",
+					"disc-id": tc.disc,
+					"track":   tc.track,
+					"brand":   tc.brand,
+				},
+			})
+			fullPath := "/lib/" + rendered.Path
+			parsed, ok := p.Parse(fullPath, sdk.ParseProbe{})
+			if !ok || parsed.Index != tc.index || parsed.Title != "Africa" {
+				t.Fatalf("Parse(%q) = %+v ok=%v", fullPath, parsed, ok)
+			}
+			fields := fieldMap(p.ParseMediaFields(fullPath, sdk.ParseProbe{}))
+			if fields["artist"] != "Toto" || fields["disc-id"] != tc.disc || fields["track"] != tc.track || fields["brand"] != tc.brand {
+				t.Fatalf("%q fields = %v, want Toto and %+v", fullPath, fields, tc)
+			}
 		})
-		fullPath := "/lib/" + rendered.Path
-		parsed, ok := p.Parse(fullPath, sdk.ParseProbe{})
-		if !ok || parsed.Index != 3 {
-			t.Fatalf("Parse(%q) = %+v ok=%v", fullPath, parsed, ok)
-		}
-		fields := fieldMap(p.ParseMediaFields(fullPath, sdk.ParseProbe{}))
-		if fields["artist"] != "Toto" || fields["disc-id"] != "ZZK123" || fields["track"] != "03" {
-			t.Fatalf("fields = %v, want artist=Toto disc-id=ZZK123 track=03", fields)
-		}
-	})
+	}
 }

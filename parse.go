@@ -315,10 +315,13 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	}
 
 	// A track number means something only on a disc: the album tag names
-	// the disc when the file name does not.
+	// the disc when the file name does not. LRC writeback uses [al:].
 	s.discID, s.track = name.discID, name.track
 	if s.discID == "" {
 		s.discID = discID(tags["album"])
+	}
+	if s.discID == "" && lrc != nil {
+		s.discID = discID(lrc.Album)
 	}
 	if n, ok := tagTrack(tags["track"]); ok && s.track == 0 {
 		s.track = n
@@ -337,7 +340,7 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 		tags["organization"],
 		tags["label"],
 	)
-	s.brand = firstNonEmpty(tagBrand, s.brand, marks.brand)
+	s.brand = firstNonEmpty(tagBrand, name.presetBrand, s.brand, marks.brand)
 
 	if s.year == 0 {
 		s.year = tagYear(firstNonEmpty(tags["date"], tags["year"], tags["originaldate"]))
@@ -360,6 +363,7 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 // nameFacts is what a file name (and its disc folder) says.
 type nameFacts struct {
 	title, artist, discID string
+	presetBrand           string
 	track                 int
 	marks                 markers
 }
@@ -373,10 +377,27 @@ type nameFacts struct {
 func fromFileName(path string) nameFacts {
 	var facts nameFacts
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	// Read explicit preset labels before generic markers such as "(X Karaoke)".
+	if i := strings.LastIndex(stem, " (Brand="); i >= 0 && strings.HasSuffix(stem, ")") {
+		facts.presetBrand = strings.TrimSpace(stem[i+len(" (Brand=") : len(stem)-1])
+		stem = stem[:i]
+	}
 	stem = strings.Join(strings.Fields(strings.ReplaceAll(stem, "_", " ")), " ")
 	stem = reKaraokeSuffix.ReplaceAllString(stem, "")
 
-	if m := reDiscTrackPrefix.FindStringSubmatch(stem); m != nil {
+	// The SAT preset delimits the disc so even unknown codes are distinct
+	// from artist names such as UB40 when no track number is available.
+	prefix, rest, separated := strings.Cut(stem, " - ")
+	if separated && strings.HasPrefix(prefix, "(") && strings.HasSuffix(prefix, ")") {
+		facts.discID = discID(prefix[1 : len(prefix)-1])
+	}
+	if facts.discID != "" {
+		stem = rest
+		if m := reLeadingTrack.FindStringSubmatch(stem); m != nil && strings.Contains(m[2], " - ") {
+			facts.track = atoi(m[1])
+			stem = m[2]
+		}
+	} else if m := reDiscTrackPrefix.FindStringSubmatch(stem); m != nil {
 		facts.discID = m[1] + m[2]
 		facts.track = atoi(m[3])
 		stem = m[4]
@@ -392,7 +413,7 @@ func fromFileName(path string) nameFacts {
 	}
 
 	stem, facts.marks = stripMarkers(stem)
-	stem, trailDisc, trailTrack, trailBrand := stripTrailingMeta(stem, facts.discID != "")
+	stem, trailDisc, trailTrack, trailBrand := stripTrailingMeta(stem)
 	if facts.discID == "" && trailDisc != "" {
 		facts.discID = trailDisc
 	}
@@ -415,10 +436,8 @@ func fromFileName(path string) nameFacts {
 // or "(SC8125-03)"). Unrecognized parentheticals such as "(Radio Version)" or
 // an unknown brand name are preserved in place without blocking extraction of
 // disc ID and track groups that precede them.
-func stripTrailingMeta(stem string, hasDisc bool) (cleaned, parsedDisc string, track int, brand string) {
+func stripTrailingMeta(stem string) (cleaned, parsedDisc string, track int, brand string) {
 	cleaned = strings.TrimSpace(stem)
-	var pendingTrack int
-	var pendingTrackRaw string
 	var kept []string
 	for strings.HasSuffix(cleaned, ")") {
 		open := strings.LastIndex(cleaned, " (")
@@ -443,9 +462,9 @@ func stripTrailingMeta(stem string, hasDisc bool) (cleaned, parsedDisc string, t
 				parsedDisc = discID(inner)
 			}
 			cleaned = rest
-		case reParenTrack.MatchString(inner) && pendingTrack == 0 && track == 0:
-			pendingTrack = atoi(inner)
-			pendingTrackRaw = raw
+		case reParenTrack.MatchString(inner) && track == 0 && atoi(inner) > 0 && endsInDisc(rest):
+			// Only the adjacent "(disc) (track)" pair denotes a track.
+			track = atoi(inner)
 			cleaned = rest
 		default:
 			if canon, ok := knownBrandNames[strings.ToLower(inner)]; ok && brand == "" {
@@ -457,17 +476,15 @@ func stripTrailingMeta(stem string, hasDisc bool) (cleaned, parsedDisc string, t
 			}
 		}
 	}
-	if pendingTrack > 0 {
-		if hasDisc || parsedDisc != "" {
-			track = pendingTrack
-		} else {
-			cleaned += pendingTrackRaw
-		}
-	}
 	for i := len(kept) - 1; i >= 0; i-- {
 		cleaned += kept[i]
 	}
 	return cleaned, parsedDisc, track, brand
+}
+
+func endsInDisc(s string) bool {
+	i := strings.LastIndex(s, " (")
+	return i >= 0 && strings.HasSuffix(s, ")") && discID(s[i+2:len(s)-1]) != ""
 }
 
 // tagLanguages are label-tag words that name the song's language rather
