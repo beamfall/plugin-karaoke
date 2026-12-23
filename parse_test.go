@@ -25,7 +25,7 @@ func TestParseMediaFields(t *testing.T) {
 		"SC8125-03 - Toto - Africa.mp3": "",
 		"SC8125-03 - Toto - Africa.CDG": cdgBytes,
 		"duet/song.mp3":                 "",
-		"duet/song.txt":                 "#TITLE:Islands\n#ARTIST:Kenny & Dolly\n#LANGUAGE:English\n#GENRE:Country\n#BPM:100\nP1\n: 0 1 0 a\nP2\n: 2 1 0 b\nE\n",
+		"duet/song.txt":                 "#TITLE:Islands\n#ARTIST:Kenny & Dolly\n#LANGUAGE:English\n#GENRE:Country\n#KEY:C\n#BPM:100\nP1\n: 0 1 0 a\nP2\n: 2 1 0 b\nE\n",
 
 		"Wonderwall [Vocal Guide] (In the Style of Oasis).mp4": "",
 	})
@@ -44,15 +44,15 @@ func TestParseMediaFields(t *testing.T) {
 			name: "UltraStar duet: header metadata and singers",
 			path: filepath.Join(dir, "duet/song.mp3"),
 			want: map[string]string{"artist": "Kenny & Dolly", "language": "English", "genre": "Country",
-				"singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote, "bpm": "100"},
+				"key": "C", "singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote, "bpm": "100"},
 		},
 		{
-			name: "bpm and year from tags",
+			name: "bpm, year, and key from tags",
 			path: "/lib/ABBA - Dancing Queen.mp3",
 			probe: sdk.ParseProbe{Tags: map[string]string{
-				"bpm": "100", "date": "1976-08-16",
+				"bpm": "100", "date": "1976-08-16", "initialkey": "Am",
 			}},
-			want: map[string]string{"artist": "ABBA", "bpm": "100", "year": "1976"},
+			want: map[string]string{"artist": "ABBA", "bpm": "100", "year": "1976", "key": "Am"},
 		},
 		{
 			name: "invalid bpm and year tags are omitted",

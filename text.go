@@ -116,12 +116,24 @@ func hasLatinWordAfterHighByte(data []byte, shiftJIS bool) bool {
 			i++
 			continue
 		}
+		if shiftJIS && i+1 < len(data) && isShiftJISLead(b) && isShiftJISTrail(data[i+1]) {
+			i += 2
+			continue
+		}
 		if i+2 < len(data) && isASCIILetter(data[i+1]) && isASCIILetter(data[i+2]) {
 			return true
 		}
 		i += 2
 	}
 	return false
+}
+
+func isShiftJISLead(b byte) bool {
+	return (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xEF)
+}
+
+func isShiftJISTrail(b byte) bool {
+	return (b >= 0x40 && b <= 0x7E) || (b >= 0x80 && b <= 0xFC)
 }
 
 func isASCIILetter(b byte) bool {

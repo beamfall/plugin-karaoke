@@ -350,6 +350,8 @@ func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, boo
 		pendingDur     time.Duration
 		pendingKaraoke bool
 		hasKaraoke     bool
+		drawing        bool
+		noMoreBlocks   bool
 	)
 
 	flush := func(end time.Duration) {
@@ -373,10 +375,12 @@ func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, boo
 	}
 
 	for i := 0; i < len(raw); {
-		if raw[i] == '{' {
+		if !noMoreBlocks && raw[i] == '{' {
 			if closeRel := strings.IndexByte(raw[i+1:], '}'); closeRel >= 0 {
 				block := raw[i+1 : i+1+closeRel]
-				for _, dur := range parseASSKaraokeTags(block) {
+				var durs []time.Duration
+				durs, drawing = parseASSOverrideBlock(block, drawing)
+				for _, dur := range durs {
 					hasKaraoke = true
 					if pendingKaraoke {
 						if textBuf.Len() > 0 {
@@ -392,6 +396,11 @@ func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, boo
 				i += 2 + closeRel
 				continue
 			}
+			noMoreBlocks = true
+		}
+		if drawing {
+			i++
+			continue
 		}
 		if raw[i] == '\\' && i+1 < len(raw) {
 			switch raw[i+1] {
@@ -423,15 +432,35 @@ func parseASSText(raw string, lineStart, lineEnd time.Duration) ([]Syllable, boo
 	return syllables, hasKaraoke
 }
 
-// parseASSKaraokeTags extracts \k, \kf, \ko, and \K durations from one {...}
-// override block, in order.
-func parseASSKaraokeTags(block string) []time.Duration {
+// parseASSOverrideBlock extracts \k, \kf, \ko, and \K durations from one {...}
+// override block in order, and tracks ASS drawing mode (\p<N> where N>0
+// enables drawing mode and \p0 disables it).
+func parseASSOverrideBlock(block string, drawing bool) ([]time.Duration, bool) {
 	var durs []time.Duration
 	for i := 0; i < len(block); i++ {
 		if block[i] != '\\' || i+1 >= len(block) {
 			continue
 		}
 		tagStart := i + 1
+		if block[tagStart] == 'p' {
+			if tagStart+1 == len(block) || block[tagStart+1] == '\\' {
+				drawing = false
+				continue
+			}
+			if block[tagStart+1] >= '0' && block[tagStart+1] <= '9' {
+				end := tagStart + 1
+				nonZero := false
+				for end < len(block) && block[end] >= '0' && block[end] <= '9' {
+					if block[end] != '0' {
+						nonZero = true
+					}
+					end++
+				}
+				drawing = nonZero
+				i = end - 1
+				continue
+			}
+		}
 		var numStart int
 		switch {
 		case strings.HasPrefix(block[tagStart:], "kf"), strings.HasPrefix(block[tagStart:], "ko"):
@@ -463,5 +492,5 @@ func parseASSKaraokeTags(block string) []time.Duration {
 		durs = append(durs, time.Duration(cs)*10*time.Millisecond)
 		i = end - 1
 	}
-	return durs
+	return durs, drawing
 }

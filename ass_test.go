@@ -201,3 +201,30 @@ func TestParseASSErrorsAndEdgeCases(t *testing.T) {
 		t.Fatalf("edge lines = %+v", lyrics.Lines)
 	}
 }
+
+func TestParseASSDrawingModeAndUnmatchedBraces(t *testing.T) {
+	doc := `[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:02.00,One,,0,0,0,,{\p1}m 0 0 l 100 0 100 100 0 100{\p0}
+Dialogue: 0,0:00:02.00,0:00:03.00,One,,0,0,0,,{\pos(10,20)}Hello{\p2}m 0 0 l 10 10{\p0} world
+Dialogue: 0,0:00:03.00,0:00:04.00,One,,0,0,0,,{\p1}m 0 0
+`
+	lyrics, err := ParseASS([]byte(doc))
+	if err != nil {
+		t.Fatalf("ParseASS: %v", err)
+	}
+	if len(lyrics.Lines) != 1 || lyrics.Lines[0].Text != "Hello world" {
+		t.Fatalf("lines = %+v, want single line %q", lyrics.Lines, "Hello world")
+	}
+
+	// Many unmatched '{' characters must stay linear and not stall parsing.
+	braces := strings.Repeat("{", 10000) + "hi"
+	start := time.Now()
+	syllables, hasKaraoke := parseASSText(braces, 0, time.Second)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("parseASSText with 10k unmatched braces took %v", elapsed)
+	}
+	if hasKaraoke || len(syllables) != 1 || syllables[0].Text != braces {
+		t.Fatalf("parseASSText unmatched braces = %+v, %v", syllables, hasKaraoke)
+	}
+}

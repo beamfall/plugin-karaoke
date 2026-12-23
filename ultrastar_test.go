@@ -154,6 +154,17 @@ func TestParseUltraStarLegacyEncoding(t *testing.T) {
 		}
 	}
 
+	// Undeclared Shift-JIS mixed with ASCII where a trail byte is an ASCII letter:
+	// "音楽ABC" = 89 b9 8a 79 41 42 43 ("79" is 'y').
+	rawMixed := []byte("#TITLE:\x89\xb9\x8a\x79ABC\n#BPM:100\n: 0 1 0 \x89\xb9\x8a\x79ABC\nE\n")
+	song, err = ParseUltraStar(rawMixed)
+	if err != nil {
+		t.Fatalf("shift-jis mixed: %v", err)
+	}
+	if song.Title != "音楽ABC" || song.Lyrics.Lines[0].Text != "音楽ABC" {
+		t.Fatalf("shift-jis mixed = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
+	}
+
 	// GBK (declared and undeclared fallback): "北京" = b1 b1 be a9.
 	for _, header := range []string{"#ENCODING:GBK\n", ""} {
 		raw := []byte("#TITLE:\xb1\xb1\xbe\xa9\n" + header + "#BPM:100\n: 0 1 0 \xb1\xb1\xbe\xa9\nE\n")

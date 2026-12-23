@@ -93,7 +93,7 @@ var (
 type song struct {
 	title, artist, discID, brand string
 	class, sync, language, genre string
-	vocals, singers              string
+	vocals, singers, key         string
 	track, year                  int
 	bpm                          float64
 	// lyrics is the text timeline for the ultrastar and lrc classes.
@@ -121,7 +121,7 @@ func (p *Parser) Parse(path string, probe sdk.ParseProbe) (sdk.ParsedMedia, bool
 
 // ParseMediaFields derives the karaoke text Media fields declared in the
 // bundle: artist, disc-id, track, brand, language, genre, vocals, singers,
-// lyrics-sync, bpm, and year.
+// lyrics-sync, bpm, year, and key.
 func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.ParsedTextField {
 	s, ok := analyze(path, probe)
 	if !ok {
@@ -150,6 +150,7 @@ func (p *Parser) ParseMediaFields(path string, probe sdk.ParseProbe) []sdk.Parse
 	if s.year > 0 {
 		add("year", strconv.Itoa(s.year))
 	}
+	add("key", s.key)
 	return fields
 }
 
@@ -239,7 +240,7 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 
 	if us := found.ultraStar; us != nil {
 		s.title, s.artist = us.Title, us.Artist
-		s.language, s.genre, s.year, s.bpm = us.Language, us.Genre, us.Year, us.BPM
+		s.language, s.genre, s.key, s.year, s.bpm = us.Language, us.Genre, us.Key, us.Year, us.BPM
 		if us.Duet {
 			s.singers = SingersDuet
 		}
@@ -301,6 +302,7 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	}
 	s.language = firstNonEmpty(s.language, tags["language"], marks.language)
 	s.genre = firstNonEmpty(s.genre, tags["genre"])
+	s.key = firstNonEmpty(s.key, tags["key"], tags["initialkey"], tags["tkey"])
 
 	if s.title == "" {
 		return song{}, false

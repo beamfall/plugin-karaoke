@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -20,6 +21,9 @@ const (
 	// reads per hook call, keeping large flat folders bounded without
 	// aborting discovery when a folder holds many non-.txt media files.
 	maxFolderTxtFiles = 64
+	// maxFolderEntries bounds how many directory entries ultraStarNaming
+	// enumerates per hook call so huge flat folders stay O(1).
+	maxFolderEntries = 256
 	// cdgPacketBytes is the CD+G subcode packet size: a .cdg is a whole
 	// number of 24-byte packets.
 	cdgPacketBytes = 24
@@ -112,14 +116,20 @@ func sameName(header, base string) bool {
 	return strings.EqualFold(filepath.Base(filepath.FromSlash(header)), base)
 }
 
-// ultraStarNaming scans a folder, in name order, for an UltraStar .txt
+// ultraStarNaming scans a bounded prefix of a folder for an UltraStar .txt
 // whose #AUDIO or #VIDEO names path's file, and claims the first one found.
 func ultraStarNaming(path string, found *sidecars) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
-	entries, err := os.ReadDir(dir)
+	f, err := os.Open(dir)
 	if err != nil {
 		return
 	}
+	defer f.Close()
+	entries, _ := f.ReadDir(maxFolderEntries)
+	if len(entries) == 0 {
+		return
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	budget := maxFolderScanBytes
 	txtRead := 0
 	for _, entry := range entries {
