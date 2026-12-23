@@ -72,6 +72,24 @@ func FuzzParseUltraStar(f *testing.F) {
 	})
 }
 
+func FuzzParseASS(f *testing.F) {
+	for _, seed := range []string{
+		"[Script Info]\nTitle: T\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:03.00,One,,0,0,0,,{\\k50}Hel{\\kf50}lo\n",
+		"Dialogue: 0,0:00:00.00,0:00:02.00,Two,,0,0,0,,{\\ko20\\K30}la\\Nla\n",
+		"Dialogue: 0,0:00:05.00,0:00:01.00,Both,,0,0,0,,plain\n",
+		"Dialogue: 0,2562047:47:16.85,2562047:47:16.85,One,,0,0,0,,{\\k99999999999999999999}x\n",
+	} {
+		f.Add([]byte(seed))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		lyrics, err := ParseASS(data)
+		if err != nil {
+			return
+		}
+		checkLyrics(t, lyrics)
+	})
+}
+
 // checkLyrics asserts the invariants every parsed timeline keeps.
 func checkLyrics(t *testing.T, lyrics Lyrics) {
 	t.Helper()

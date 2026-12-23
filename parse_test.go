@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -20,12 +21,49 @@ func fieldMap(fields []sdk.ParsedTextField) map[string]string {
 	return out
 }
 
+func TestTempoTextSort(t *testing.T) {
+	var previous string
+	for _, bpm := range []string{"0.5", "8", "80", "90", "99.9", "100", "100.05", "120", "999", "1000", "9999.99"} {
+		probe := sdk.ParseProbe{Tags: map[string]string{"bpm": bpm}}
+		value := fieldMap(karaoke.New().ParseMediaFields("/lib/song.mp3", probe))["bpm"]
+		got, err := strconv.ParseFloat(value, 64)
+		want, _ := strconv.ParseFloat(bpm, 64)
+		if err != nil || got != want || value <= previous {
+			t.Errorf("BPM %s encoded as %q after %q", bpm, value, previous)
+		}
+		previous = value
+	}
+	for _, bpm := range []string{"0", "NaN", "10000", "1e100"} {
+		probe := sdk.ParseProbe{Tags: map[string]string{"bpm": bpm}}
+		if fields := fieldMap(karaoke.New().ParseMediaFields("/lib/song.mp3", probe)); fields["bpm"] != "" {
+			t.Errorf("unexpected sortable BPM for %s: %q", bpm, fields["bpm"])
+		}
+	}
+}
+
+func TestSelectedASSDuet(t *testing.T) {
+	const one = "Dialogue: 0,0:00:00.00,0:00:01.00,One,,0,0,0,,hello\n"
+	const two = "Dialogue: 0,0:00:01.00,0:00:02.00,Default,Two,0,0,0,,hi\n"
+	dir := writeFiles(t, map[string]string{
+		"voices.mp3": "", "voices.ass": one + two,
+		"chorus.mp3": "", "chorus.ssa": strings.Replace(one, "One", "Both", 1),
+		"solo.mp3": "", "solo.ass": one,
+		"graphics.mp3": "", "graphics.ass": two, "graphics.cdg": cdgBytes,
+	})
+	for name, want := range map[string]string{"voices": karaoke.SingersDuet, "chorus": karaoke.SingersDuet, "solo": "", "graphics": ""} {
+		fields := karaoke.New().ParseMediaFields(filepath.Join(dir, name+".mp3"), sdk.ParseProbe{})
+		if got := fieldMap(fields)["singers"]; got != want {
+			t.Errorf("%s: singers=%q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestParseMediaFields(t *testing.T) {
 	dir := writeFiles(t, map[string]string{
 		"SC8125-03 - Toto - Africa.mp3": "",
 		"SC8125-03 - Toto - Africa.CDG": cdgBytes,
 		"duet/song.mp3":                 "",
-		"duet/song.txt":                 "#TITLE:Islands\n#ARTIST:Kenny & Dolly\n#LANGUAGE:English\n#GENRE:Country\n#BPM:100\nP1\n: 0 1 0 a\nP2\n: 2 1 0 b\nE\n",
+		"duet/song.txt":                 "#TITLE:Islands\n#ARTIST:Kenny & Dolly\n#LANGUAGE:English\n#GENRE:Country\n#KEY:C\n#BPM:100\nP1\n: 0 1 0 a\nP2\n: 2 1 0 b\nE\n",
 
 		"Wonderwall [Vocal Guide] (In the Style of Oasis).mp4": "",
 	})
@@ -44,7 +82,23 @@ func TestParseMediaFields(t *testing.T) {
 			name: "UltraStar duet: header metadata and singers",
 			path: filepath.Join(dir, "duet/song.mp3"),
 			want: map[string]string{"artist": "Kenny & Dolly", "language": "English", "genre": "Country",
-				"singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote},
+				"key": "C", "singers": karaoke.SingersDuet, "lyrics-sync": karaoke.SyncNote, "bpm": "0100"},
+		},
+		{
+			name: "bpm, year, and key from tags",
+			path: "/lib/ABBA - Dancing Queen.mp3",
+			probe: sdk.ParseProbe{Tags: map[string]string{
+				"bpm": "100", "date": "1976-08-16", "initialkey": "Am",
+			}},
+			want: map[string]string{"artist": "ABBA", "bpm": "0100", "year": "1976", "key": "Am"},
+		},
+		{
+			name: "invalid bpm and year tags are omitted",
+			path: "/lib/ABBA - Waterloo.mp3",
+			probe: sdk.ParseProbe{Tags: map[string]string{
+				"bpm": "-5", "date": "not-a-year",
+			}},
+			want: map[string]string{"artist": "ABBA"},
 		},
 		{
 			name:  "video with markers: style-of artist and guide vocals",
@@ -135,6 +189,10 @@ func TestTimedLyrics(t *testing.T) {
 		"us/a.lrc":     "[00:01.00]loses to UltraStar\n",
 		"lrc/b.mp3":    "",
 		"lrc/b.lrc":    "[00:01.00]from the sidecar\n",
+		"ass/g.mp3":    "",
+		"ass/g.ass":    "[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,One,,0,0,0,,{\\kf50}From ASS\n",
+		"ssa/h.mp3":    "",
+		"ssa/h.ssa":    "[Events]\nDialogue: 0,0:00:02.00,0:00:04.00,One,,0,0,0,,From SSA\n",
 		"cdg/c.mp3":    "",
 		"cdg/c.cdg":    cdgBytes,
 		"broken/d.mp3": "",
@@ -155,6 +213,10 @@ func TestTimedLyrics(t *testing.T) {
 	}{
 		{path: "us/a.mp3", source: karaoke.LyricsSourceUltraStar, first: "Is this", ok: true},
 		{path: "lrc/b.mp3", source: karaoke.LyricsSourceLRC, first: "from the sidecar", ok: true},
+		{path: "ass/g.mp3", source: karaoke.LyricsSourceASS, first: "From ASS", ok: true},
+		{path: "ssa/h.mp3", source: karaoke.LyricsSourceASS, first: "From SSA", ok: true},
+		{path: "ass/g.ass"},
+		{path: "ssa/h.ssa"},
 		{path: "broken/d.mp3", probe: sdk.ParseProbe{Tags: map[string]string{"lyrics": "[00:02.00]embedded"}},
 			source: karaoke.LyricsSourceEmbeddedLRC, first: "embedded", ok: true},
 		{path: "cdg/c.mp3"},
@@ -175,6 +237,7 @@ func TestTimedLyrics(t *testing.T) {
 }
 
 func TestUltraStarFolderScanIsBounded(t *testing.T) {
+	// A folder with >64 non-.txt files still discovers its UltraStar .txt.
 	files := map[string]string{
 		"big/song.mp3":  "",
 		"big/other.txt": strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
@@ -184,8 +247,22 @@ func TestUltraStarFolderScanIsBounded(t *testing.T) {
 	}
 	dir := writeFiles(t, files)
 	parsed, _ := karaoke.New().Parse(filepath.Join(dir, "big/song.mp3"), sdk.ParseProbe{})
+	if parsed.Class != karaoke.ClassUltraStar {
+		t.Fatalf("folder with >64 non-txt entries: class = %q, want %q", parsed.Class, karaoke.ClassUltraStar)
+	}
+
+	// A folder with >64 .txt files stops scanning after 64 .txt files.
+	txtFiles := map[string]string{
+		"manytxt/song.mp3": "",
+		"manytxt/zzz.txt":  strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
+	}
+	for i := range 65 {
+		txtFiles["manytxt/other"+string(rune('a'+i%26))+string(rune('a'+i/26))+".txt"] = "not an ultrastar file\n"
+	}
+	txtDir := writeFiles(t, txtFiles)
+	parsed, _ = karaoke.New().Parse(filepath.Join(txtDir, "manytxt/song.mp3"), sdk.ParseProbe{})
 	if parsed.Class != karaoke.ClassBacking {
-		t.Fatalf("large folder was scanned: class = %q", parsed.Class)
+		t.Fatalf("folder with >64 txt entries: class = %q, want %q", parsed.Class, karaoke.ClassBacking)
 	}
 }
 

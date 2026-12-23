@@ -17,10 +17,13 @@ const (
 	// and the scan runs for every file of a folder on every hook call.
 	maxFolderTxtBytes  = 256 << 10
 	maxFolderScanBytes = 2 << 20
-	// maxFolderEntries bounds the UltraStar folder scan. An UltraStar song
-	// folder holds a handful of files; a large flat folder is not one, and is
-	// not scanned per file.
-	maxFolderEntries = 64
+	// maxFolderTxtFiles bounds how many .txt files the UltraStar folder scan
+	// reads per hook call, keeping large flat folders bounded without
+	// aborting discovery when a folder holds many non-.txt media files.
+	maxFolderTxtFiles = 64
+	// maxFolderEntries bounds how many directory entries ultraStarNaming
+	// enumerates per hook call so huge flat folders stay O(1).
+	maxFolderEntries = 256
 	// cdgPacketBytes is the CD+G subcode packet size: a .cdg is a whole
 	// number of 24-byte packets.
 	cdgPacketBytes = 24
@@ -32,6 +35,8 @@ const (
 	extCDG = "cdg"
 	extLRC = "lrc"
 	extTXT = "txt"
+	extASS = "ass"
+	extSSA = "ssa"
 )
 
 // sidecars is what sits beside one media file.
@@ -40,6 +45,7 @@ type sidecars struct {
 	// cdgPath is the .cdg sidecar's path when cdg is true.
 	cdgPath   string
 	lrc       *LRC
+	ass       *Lyrics
 	ultraStar *UltraStar
 	// ultraStarVideo reports that the file is the #VIDEO of an UltraStar
 	// song whose #AUDIO is another file: a part of that song, not a song.
@@ -63,6 +69,16 @@ func findSidecars(path string) sidecars {
 		if data, ok := readBounded(name, maxSidecarBytes); ok {
 			if lrc, err := ParseLRC(data); err == nil {
 				found.lrc = &lrc
+			}
+		}
+	}
+	for _, ext := range []string{extASS, extSSA} {
+		if name, ok := siblingPath(stem, ext); ok {
+			if data, ok := readBounded(name, maxSidecarBytes); ok {
+				if ass, err := ParseASS(data); err == nil {
+					found.ass = &ass
+					break
+				}
 			}
 		}
 	}
@@ -100,34 +116,36 @@ func sameName(header, base string) bool {
 	return strings.EqualFold(filepath.Base(filepath.FromSlash(header)), base)
 }
 
-// ultraStarNaming scans a small folder, in name order, for an UltraStar .txt
+// ultraStarNaming scans a bounded prefix of a folder for an UltraStar .txt
 // whose #AUDIO or #VIDEO names path's file, and claims the first one found.
 func ultraStarNaming(path string, found *sidecars) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
-	folder, err := os.Open(dir)
+	f, err := os.Open(dir)
 	if err != nil {
 		return
 	}
-	defer func() { _ = folder.Close() }()
-	entries, err := folder.ReadDir(maxFolderEntries + 1)
-	if err != nil && err != io.EOF || len(entries) > maxFolderEntries {
+	defer func() { _ = f.Close() }()
+	entries, _ := f.ReadDir(maxFolderEntries)
+	if len(entries) == 0 {
 		return
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	budget := maxFolderScanBytes
+	txtRead := 0
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !strings.EqualFold(strings.TrimPrefix(filepath.Ext(entry.Name()), "."), extTXT) {
 			continue
 		}
+		if txtRead >= maxFolderTxtFiles || budget <= 0 {
+			return
+		}
+		txtRead++
 		data, ok := readBounded(filepath.Join(dir, entry.Name()), min(maxFolderTxtBytes, budget))
 		budget -= len(data)
 		if !ok {
 			continue
 		}
 		if song, err := ParseUltraStar(data); err == nil && found.claim(&song, base, false) {
-			return
-		}
-		if budget <= 0 {
 			return
 		}
 	}

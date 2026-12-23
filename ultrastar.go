@@ -27,6 +27,7 @@ type UltraStar struct {
 	Language string
 	Genre    string
 	Edition  string
+	Key      string
 	Year     int
 	// Audio is the audio file the song names (#AUDIO, else #MP3), relative to
 	// the .txt.
@@ -126,6 +127,7 @@ func ParseUltraStar(data []byte) (UltraStar, error) {
 		Language: text(headerTags["LANGUAGE"]),
 		Genre:    text(headerTags["GENRE"]),
 		Edition:  text(headerTags["EDITION"]),
+		Key:      text(headerTags["KEY"]),
 		Audio:    text(firstNonEmpty(headerTags["AUDIO"], headerTags["MP3"])),
 		Video:    text(headerTags["VIDEO"]),
 		Cover:    text(headerTags["COVER"]),

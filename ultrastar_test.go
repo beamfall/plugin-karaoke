@@ -132,6 +132,72 @@ func TestParseUltraStarLegacyEncoding(t *testing.T) {
 	if song.Title != "Für dich" || song.Lyrics.Lines[0].Text != "für" {
 		t.Fatalf("decoded = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
 	}
+
+	// Undeclared Windows-1252 word ("über") must not be misread as CJK.
+	song, err = ParseUltraStar([]byte("#TITLE:\xfcber\n#BPM:100\n: 0 1 0 \xfcber\nE\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song.Title != "über" || song.Lyrics.Lines[0].Text != "über" {
+		t.Fatalf("undeclared cp1252 = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
+	}
+
+	// Each E8 72 in "Frère" also forms a valid Shift-JIS pair. Repeating
+	// the word supplies enough apparent Han characters to fool detection.
+	song, err = ParseUltraStar([]byte("#TITLE:Fr\xe8re\n#BPM:100\n: 0 1 0 Fr\xe8re\nE\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song.Title != "Frère" || song.Lyrics.Lines[0].Text != "Frère" {
+		t.Fatalf("repeated cp1252 = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
+	}
+
+	// Shift-JIS (declared and undeclared fallback): "東京" = 93 8c 8b 9e.
+	for _, header := range []string{"#ENCODING:SHIFT_JIS\n", ""} {
+		raw := []byte("#TITLE:\x93\x8c\x8b\x9e\n" + header + "#BPM:100\n: 0 1 0 \x93\x8c\x8b\x9e\nE\n")
+		song, err = ParseUltraStar(raw)
+		if err != nil {
+			t.Fatalf("shift-jis (%q): %v", header, err)
+		}
+		if song.Title != "東京" || song.Lyrics.Lines[0].Text != "東京" {
+			t.Fatalf("shift-jis (%q) = %q / %q", header, song.Title, song.Lyrics.Lines[0].Text)
+		}
+	}
+
+	// Undeclared Shift-JIS mixed with ASCII where a trail byte is an ASCII letter:
+	// "音楽ABC" = 89 b9 8a 79 41 42 43 ("79" is 'y').
+	rawMixed := []byte("#TITLE:\x89\xb9\x8a\x79ABC\n#BPM:100\n: 0 1 0 \x89\xb9\x8a\x79ABC\nE\n")
+	song, err = ParseUltraStar(rawMixed)
+	if err != nil {
+		t.Fatalf("shift-jis mixed: %v", err)
+	}
+	if song.Title != "音楽ABC" || song.Lyrics.Lines[0].Text != "音楽ABC" {
+		t.Fatalf("shift-jis mixed = %q / %q", song.Title, song.Lyrics.Lines[0].Text)
+	}
+
+	// GBK (declared and undeclared fallback): "北京" = b1 b1 be a9.
+	for _, header := range []string{"#ENCODING:GBK\n", ""} {
+		raw := []byte("#TITLE:\xb1\xb1\xbe\xa9\n" + header + "#BPM:100\n: 0 1 0 \xb1\xb1\xbe\xa9\nE\n")
+		song, err = ParseUltraStar(raw)
+		if err != nil {
+			t.Fatalf("gbk (%q): %v", header, err)
+		}
+		if song.Title != "北京" || song.Lyrics.Lines[0].Text != "北京" {
+			t.Fatalf("gbk (%q) = %q / %q", header, song.Title, song.Lyrics.Lines[0].Text)
+		}
+	}
+
+	// Big5 (declared and undeclared fallback): "台北" = a5 78 a5 5f.
+	for _, header := range []string{"#ENCODING:BIG5\n", ""} {
+		raw := []byte("#TITLE:\xa5\x78\xa5\x5f\n" + header + "#BPM:100\n: 0 1 0 \xa5\x78\xa5\x5f\nE\n")
+		song, err = ParseUltraStar(raw)
+		if err != nil {
+			t.Fatalf("big5 (%q): %v", header, err)
+		}
+		if song.Title != "台北" || song.Lyrics.Lines[0].Text != "台北" {
+			t.Fatalf("big5 (%q) = %q / %q", header, song.Title, song.Lyrics.Lines[0].Text)
+		}
+	}
 }
 
 func TestParseUltraStarRejects(t *testing.T) {

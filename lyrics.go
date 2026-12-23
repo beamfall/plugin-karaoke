@@ -28,6 +28,7 @@ const (
 	LyricsSourceUltraStar   = "ultrastar"
 	LyricsSourceLRC         = "lrc"
 	LyricsSourceEmbeddedLRC = "embedded-lrc"
+	LyricsSourceASS         = "ass"
 )
 
 // NoteKind is an UltraStar note type. LRC syllables carry NoteNone.
@@ -83,6 +84,8 @@ type LyricLine struct {
 	// Text is the line's words joined, trimmed.
 	Text      string
 	Syllables []Syllable
+	// WholeLine lights this line at once even when other lines use word timing.
+	WholeLine bool
 }
 
 // Syllable is one highlight step. A leading space in Text marks a word
