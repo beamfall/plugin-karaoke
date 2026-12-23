@@ -382,3 +382,13 @@ func TestParseLRCManyOpenLinesStaysFast(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLRCOffsetClampKeepsCueOrder(t *testing.T) {
+	lrc, err := ParseLRC([]byte("[offset:5000]\n[00:01]<00:06>a\n[00:02]<00:07>b\n[00:10]<00:10>c\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lrc.Lyrics.Lines[0].End; got != ms(2000) {
+		t.Fatalf("first line ends at %v, lines %v", got, lineSummary(lrc.Lyrics.Lines))
+	}
+}

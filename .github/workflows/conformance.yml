@@ -53,7 +53,7 @@ jobs:
         run: gofmt -l . | tee /dev/stderr | (! grep -q .)
       - name: vet
         working-directory: beamfall-plugin-karaoke
-        run: go vet ./...
+        run: go vet ./... && GOOS=windows go vet ./...
       - name: conformance + coverage floor
         working-directory: beamfall-plugin-karaoke
         run: script/gate.sh coverage

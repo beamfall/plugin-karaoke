@@ -125,7 +125,9 @@ func ParseLRC(data []byte) (LRC, error) {
 			moved := func(at time.Duration) time.Duration { return shift(at - first + stamp) }
 			words, prefixed := lrcWords(e.segments, start, moved)
 			if len(words) > 0 {
-				words[0].lead = words[0].start - start
+				// Measured from the unclamped stamp, so lines an offset clamps
+				// to zero still cue in written order.
+				words[0].lead = words[0].start - (stamp - offset)
 			}
 			lines = append(lines, timedLine{written: stamp, start: start, words: words, prefixed: prefixed})
 		}
