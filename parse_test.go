@@ -613,3 +613,18 @@ func TestCaseFoldingKeepsDelimitedDiscRules(t *testing.T) {
 		}
 	}
 }
+
+func TestStyleOfArtistIsNotAVocalGuide(t *testing.T) {
+	p := karaoke.New()
+	for name, want := range map[string]struct{ artist, vocals string }{
+		"Sing (In the Style of Vocal Point).mp3":              {"Vocal Point", ""},
+		"Song (Originally Performed by Vocal Adrenaline).mp3": {"Vocal Adrenaline", ""},
+		"Song (As Made Famous by Vocal Point) (Vocal).mp3":    {"Vocal Point", karaoke.VocalsGuide},
+		"Song (Guide Vocals).mp3":                             {"", karaoke.VocalsGuide},
+	} {
+		got := fieldMap(p.ParseMediaFields("/lib/"+name, sdk.ParseProbe{}))
+		if got["artist"] != want.artist || got["vocals"] != want.vocals {
+			t.Errorf("%s: artist = %q, vocals = %q, want %+v", name, got["artist"], got["vocals"], want)
+		}
+	}
+}
