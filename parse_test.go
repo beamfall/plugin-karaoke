@@ -1,6 +1,7 @@
 package karaoke_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -412,5 +413,200 @@ func TestOrdinaryNamesAreNotDiscIDsAndLRCDuetIsMarked(t *testing.T) {
 	fields = fieldMap(p.ParseMediaFields(filepath.Join(dir, "duet.mp3"), sdk.ParseProbe{}))
 	if got := fields["singers"]; got != karaoke.SingersDuet {
 		t.Errorf("singers = %q, want duet", got)
+	}
+}
+
+func TestExpandedKnownBrandCodes(t *testing.T) {
+	cases := []struct {
+		code string
+		want string
+	}{
+		{"DK", "DK Karaoke"},
+		{"KV", "Karaoke Version"},
+		{"ZM", "Zoom Karaoke"},
+		{"LG", "Legend Karaoke"},
+		{"MM", "Music Maestro"},
+		{"SG", "Sweet Georgia Brown"},
+		{"PR", "Priddis"},
+		{"EK", "Easy Karaoke"},
+		{"MRH", "Mr. Entertainer"},
+	}
+	p := karaoke.New()
+	for _, tc := range cases {
+		t.Run(tc.code, func(t *testing.T) {
+			path := "/lib/" + tc.code + "101-02 - Artist - Song.mp3"
+			got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+			if got["brand"] != tc.want {
+				t.Errorf("disc prefix %q: brand = %q, want %q", tc.code, got["brand"], tc.want)
+			}
+			if got["disc-id"] != tc.code+"101" {
+				t.Errorf("disc prefix %q: disc-id = %q, want %q", tc.code, got["disc-id"], tc.code+"101")
+			}
+			tagPath := "/lib/Artist - Song (" + tc.code + " Karaoke).mp3"
+			tagGot := fieldMap(p.ParseMediaFields(tagPath, sdk.ParseProbe{}))
+			if tagGot["brand"] != tc.want {
+				t.Errorf("label tag %q: brand = %q, want %q", tc.code, tagGot["brand"], tc.want)
+			}
+		})
+	}
+}
+
+func TestParseTrailingMetaAndBrandTags(t *testing.T) {
+	p := karaoke.New()
+	t.Run("numeric title groups stay in place", func(t *testing.T) {
+		for _, title := range []string{"Song (Live) (1)", "Song (0)", "Song (1) (Live) (2)", "Song (UB40)", "Song (ZZK123)"} {
+			for _, suffix := range []string{"", " (SC8125) (03)"} {
+				parsed, ok := p.Parse("/lib/Artist - "+title+suffix+".mp3", sdk.ParseProbe{})
+				if !ok || parsed.Title != title {
+					t.Errorf("Parse(%q) = %+v ok=%v", title+suffix, parsed, ok)
+				}
+				fields := fieldMap(p.ParseMediaFields("/lib/Artist - "+title+suffix+".mp3", sdk.ParseProbe{}))
+				if suffix == "" && fields["disc-id"] != "" || suffix != "" && (fields["disc-id"] != "SC8125" || parsed.Index != 3) {
+					t.Errorf("Parse(%q) fields = %v", title+suffix, fields)
+				}
+			}
+		}
+	})
+	t.Run("filename tracks match tag range", func(t *testing.T) {
+		maxTrack := strconv.Itoa(math.MaxInt)
+		for number, want := range map[string]int{"1000": 1000, maxTrack: math.MaxInt, maxTrack + "0": 0} {
+			probe := sdk.ParseProbe{Tags: map[string]string{"album": "SC8125", "track": number}}
+			if parsed, ok := p.Parse("/lib/Toto - Africa.mp3", probe); !ok || parsed.Index != want {
+				t.Fatalf("tag track %s: %+v ok=%v", number, parsed, ok)
+			}
+			for _, path := range []string{
+				"SC8125-" + number + " - Toto - Africa.mp3",
+				"SC8125/" + number + " - Toto - Africa.mp3",
+				"Toto - Africa (SC8125-" + number + ").mp3",
+				"Toto - Africa (SC8125) (" + number + ").mp3",
+				"(SC8125) - Track=" + number + " - Toto - Africa.mp3",
+				"Toto - Africa (Disc=SC8125) (Track=" + number + ").mp3",
+				"Disc=SC8125/Track=" + number + " - Toto - Africa.mp3",
+				"Disc=SC8125 - Track=" + number + " - Toto - Africa.mp3",
+			} {
+				parsed, ok := p.Parse("/lib/"+path, sdk.ParseProbe{})
+				if !ok || parsed.Index != want || (want > 0 && parsed.Title != "Africa") {
+					t.Errorf("Parse(%q) = %+v ok=%v", path, parsed, ok)
+				}
+			}
+		}
+	})
+	t.Run("numeric title with a hyphen stays with the artist", func(t *testing.T) {
+		path := "/lib/UB40 - 123 - Live.mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		fields := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if !ok || parsed.Title != "123 - Live" || fields["artist"] != "UB40" || fields["disc-id"] != "" {
+			t.Fatalf("Parse = %+v ok=%v fields=%v", parsed, ok, fields)
+		}
+	})
+	t.Run("SAT disc without track keeps numeric artist", func(t *testing.T) {
+		got := fieldMap(p.ParseMediaFields("/lib/(ZZK123) - 311 - Amber - Live.mp3", sdk.ParseProbe{}))
+		if got["artist"] != "311" || got["track"] != "" || got["disc-id"] != "ZZK123" {
+			t.Fatalf("fields = %v", got)
+		}
+	})
+	t.Run("LRC album supplies missing disc", func(t *testing.T) {
+		dir := writeFiles(t, map[string]string{
+			"Toto - Africa.mp3": "",
+			"Toto - Africa.lrc": "[al:SC8125]\n[00:01.00]lyrics\n",
+		})
+		for album, want := range map[string]string{"": "SC8125", "Other album": "SC8125", "SF001": "SF001"} {
+			probe := sdk.ParseProbe{Tags: map[string]string{"album": album, "track": "3"}}
+			got := fieldMap(p.ParseMediaFields(filepath.Join(dir, "Toto - Africa.mp3"), probe))
+			if got["disc-id"] != want || got["track"] != "03" {
+				t.Errorf("album %q: fields = %v, want disc %s track 03", album, got, want)
+			}
+		}
+	})
+	t.Run("trailing parenthesized disc-track", func(t *testing.T) {
+		path := "/lib/Toto/Toto - Africa (SC8125-03).mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Title != "Africa" || parsed.Index != 3 {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["artist"] != "Toto" || got["disc-id"] != "SC8125" || got["track"] != "03" || got["brand"] != "Sound Choice" {
+			t.Fatalf("fields = %v", got)
+		}
+	})
+	t.Run("trailing parenthesized disc only", func(t *testing.T) {
+		path := "/lib/Toto/Toto - Africa (SC8125).mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Title != "Africa" || parsed.Index != 0 {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["disc-id"] != "SC8125" || got["brand"] != "Sound Choice" {
+			t.Fatalf("fields = %v", got)
+		}
+	})
+	t.Run("trailing parenthesized brand without disc", func(t *testing.T) {
+		path := "/lib/Toto/Toto - Africa (Sound Choice).mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Title != "Africa" {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["brand"] != "Sound Choice" {
+			t.Fatalf("brand = %q, want Sound Choice", got["brand"])
+		}
+	})
+	t.Run("artist with digits and hyphenated title is not a disc ID", func(t *testing.T) {
+		path := "/lib/UB40 - Red Red Wine - Live.mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Title != "Red Red Wine - Live" {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["artist"] != "UB40" || got["disc-id"] != "" {
+			t.Fatalf("fields = %v, want artist=UB40 and no disc-id", got)
+		}
+	})
+	t.Run("unknown trailing brand does not block disc and track extraction", func(t *testing.T) {
+		path := "/lib/Toto/Toto - Africa (SC8125) (03) (Custom Brand).mp3"
+		parsed, ok := p.Parse(path, sdk.ParseProbe{})
+		if !ok || parsed.Index != 3 {
+			t.Fatalf("Parse = %+v ok=%v", parsed, ok)
+		}
+		got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))
+		if got["artist"] != "Toto" || got["disc-id"] != "SC8125" || got["track"] != "03" || got["brand"] != "Sound Choice" {
+			t.Fatalf("fields = %v", got)
+		}
+	})
+	t.Run("tag writeback brand keys read back", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			tags map[string]string
+		}{
+			{"id3v2 TPUB", map[string]string{"TPUB": "Karaoke Version"}},
+			{"vorbis ORGANIZATION", map[string]string{"ORGANIZATION": "Karaoke Version"}},
+			{"mp4 LABEL", map[string]string{"----:com.apple.iTunes:LABEL": "Karaoke Version"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := fieldMap(p.ParseMediaFields("/lib/Adele - Hello.mp3", sdk.ParseProbe{Tags: tc.tags}))
+				if got["brand"] != "Karaoke Version" {
+					t.Errorf("brand = %q, want Karaoke Version", got["brand"])
+				}
+			})
+		}
+	})
+}
+
+func TestCaseFoldingKeepsDelimitedDiscRules(t *testing.T) {
+	p := karaoke.New()
+	for path, want := range map[string]string{
+		"/lib/ub40 - 123 - Live.mp3":           "",
+		"/lib/ub40 - Red Red Wine.mp3":         "",
+		"/lib/Artist - Song (ub40).mp3":        "",
+		"/lib/Artist - Song (vol12-03).mp3":    "",
+		"/lib/Artist - Song (sc8125-03).mp3":   "SC8125",
+		"/lib/(sc8125) - 311 - Amber.mp3":      "SC8125",
+		"/lib/sc8125-1000 - Toto - Africa.mp3": "SC8125",
+		"/lib/Disc=sc8125/Toto - Africa.mp3":   "SC8125",
+		"/lib/Toto - Africa (Disc=sc8125).mp3": "SC8125",
+	} {
+		if got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))["disc-id"]; got != want {
+			t.Errorf("%s: disc-id = %q, want %q", path, got, want)
+		}
 	}
 }
