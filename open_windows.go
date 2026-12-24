@@ -2,6 +2,7 @@ package karaoke
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 
@@ -13,7 +14,12 @@ const shareMode = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.F
 // openFolder follows a linked media folder, as the host's scan does. Links are
 // refused only for the sidecars inside it.
 func openFolder(path string) (*os.File, error) {
-	p, err := windows.UTF16PtrFromString(path)
+	// CreateFile, unlike os.Open, does not lift the MAX_PATH limit itself.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	p, err := windows.UTF16PtrFromString(extendedPath(abs))
 	if err != nil {
 		return nil, err
 	}
