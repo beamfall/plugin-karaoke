@@ -43,10 +43,9 @@ var errLRCTooLarge = errors.New("karaoke: LRC expands past the syllable limit")
 //     it is sung once per timestamp, and its word tags move with each repeat.
 //   - [offset:+N] makes the words come N ms sooner; times clamp at zero.
 //   - A timestamp with no words ends the previous line (an instrumental break).
-//   - A second line at the same time as the previous one is a translation and
-//     is dropped; the first is the one sung.
+//   - At each timestamp the first line for each singer is kept.
 //   - A word tag with no words after it ends the previous word.
-//   - The duet part prefixes "M:", "F:", "D:" are stripped from a line's start.
+//   - "M:", "F:" and "D:" select singer one, singer two and both respectively.
 //
 // It returns ErrNoLyrics when no line carries both a timestamp and words.
 func ParseLRC(data []byte) (LRC, error) {
@@ -105,6 +104,8 @@ func ParseLRC(data []byte) (LRC, error) {
 		written time.Duration
 		start   time.Duration
 		words   []rawSyllable
+		// prefixed reports an M:, F: or D: part prefix.
+		prefixed bool
 	}
 	var lines []timedLine
 	expanded := 0
@@ -122,28 +123,36 @@ func ParseLRC(data []byte) (LRC, error) {
 		for _, stamp := range e.stamps {
 			start := shift(stamp)
 			moved := func(at time.Duration) time.Duration { return shift(at - first + stamp) }
-			lines = append(lines, timedLine{written: stamp, start: start, words: lrcWords(e.segments, start, moved)})
+			words, prefixed := lrcWords(e.segments, start, moved)
+			if len(words) > 0 {
+				// Measured from the unclamped stamp, so lines an offset clamps
+				// to zero still cue in written order.
+				words[0].lead = words[0].start - (stamp - offset)
+			}
+			lines = append(lines, timedLine{written: stamp, start: start, words: words, prefixed: prefixed})
 		}
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].written < lines[j].written })
 
 	var raws []rawSyllable
-	lastWritten := time.Duration(-1)
+	var breaks []time.Duration
+	latest := time.Duration(-1)
+	written := make(map[int]time.Duration)
 	for _, line := range lines {
-		switch {
-		case len(line.words) == 0:
-			if n := len(raws); n > 0 && line.start > raws[n-1].start {
-				last := &raws[n-1]
-				if last.end < 0 || last.end > line.start {
-					last.end = line.start
-				}
-			}
-		case line.written == lastWritten:
-			// A translation line; keep the first.
-		default:
-			lastWritten = line.written
-			raws = append(raws, line.words...)
+		if len(line.words) == 0 {
+			breaks = append(breaks, line.start)
+			continue
 		}
+		singer := line.words[0].singer
+		previous, ok := written[singer]
+		if (ok && previous == line.written) || (!line.prefixed && line.written == latest) {
+			// A translation line for the same singer, or one with no part
+			// prefix; keep the first.
+			continue
+		}
+		raws = append(raws, line.words...)
+		latest = line.written
+		written[singer] = line.written
 	}
 	if len(raws) == 0 {
 		return LRC{}, ErrNoLyrics
@@ -163,7 +172,7 @@ func ParseLRC(data []byte) (LRC, error) {
 			Sync:   sync,
 			Title:  tags["ti"],
 			Artist: tags["ar"],
-			Lines:  buildLines(raws, hold),
+			Lines:  buildLines(raws, hold, breaks...),
 		},
 	}, nil
 }
@@ -212,9 +221,9 @@ func lrcSegments(text string) []lrcSegment {
 // lrcWords turns one timestamped line into syllables; nil for a line with no
 // words. The first syllable carries the line break, and a word boundary is a
 // leading space on the syllable after it.
-func lrcWords(segments []lrcSegment, start time.Duration, moved func(time.Duration) time.Duration) []rawSyllable {
-	var out []rawSyllable
+func lrcWords(segments []lrcSegment, start time.Duration, moved func(time.Duration) time.Duration) (out []rawSyllable, prefixed bool) {
 	spacePending := false
+	singer := SingerOne
 	for index, segment := range segments {
 		at := start
 		if segment.timed {
@@ -222,7 +231,11 @@ func lrcWords(segments []lrcSegment, start time.Duration, moved func(time.Durati
 		}
 		decoded := segment.text
 		if index == 0 || len(out) == 0 {
-			decoded = stripPartPrefix(strings.TrimLeft(decoded, " \t"))
+			var parsedSinger int
+			decoded, parsedSinger = stripPartPrefix(strings.TrimLeft(decoded, " \t"))
+			if parsedSinger != 0 {
+				singer, prefixed = parsedSinger, true
+			}
 		}
 		body := strings.TrimSpace(decoded)
 		if body == "" {
@@ -237,20 +250,27 @@ func lrcWords(segments []lrcSegment, start time.Duration, moved func(time.Durati
 			body = " " + body
 		}
 		out = append(out, rawSyllable{
-			start: at, end: -1, text: body, lineBreak: len(out) == 0, singer: SingerOne,
+			start: at, end: -1, text: body, lineBreak: len(out) == 0, singer: singer,
 		})
 		spacePending = strings.HasSuffix(decoded, " ") || strings.HasSuffix(decoded, "\t")
 	}
-	return out
+	return out, prefixed
 }
 
-func stripPartPrefix(line string) string {
-	for _, prefix := range []string{"M:", "F:", "D:"} {
-		if rest, ok := strings.CutPrefix(line, prefix); ok {
-			return strings.TrimLeft(rest, " \t")
+func stripPartPrefix(line string) (string, int) {
+	for _, item := range []struct {
+		prefix string
+		singer int
+	}{
+		{"M:", SingerOne},
+		{"F:", SingerTwo},
+		{"D:", SingerBoth},
+	} {
+		if rest, ok := strings.CutPrefix(line, item.prefix); ok {
+			return strings.TrimLeft(rest, " \t"), item.singer
 		}
 	}
-	return line
+	return line, 0
 }
 
 // lrcTimestamp reads "mm:ss", "mm:ss.x", "mm:ss.xx", "mm:ss.xxx" (or ":" for

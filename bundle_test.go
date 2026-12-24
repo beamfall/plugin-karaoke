@@ -14,7 +14,10 @@ import (
 // that reads the file name again never undoes it.
 func TestBundleLocksDiscTrackAndBrand(t *testing.T) {
 	lockable := karaoke.Bundle().LockableMediaFields
-	for _, key := range []string{"media.disc-id", "media.track", "media.brand"} {
+	for _, key := range []string{
+		"title", "media.artist", "media.disc-id", "media.track",
+		"media.brand", "media.language", "media.genre", "media.vocals", "media.singers",
+	} {
 		if !slices.Contains(lockable, key) {
 			t.Errorf("LockableMediaFields = %v, want it to contain %q", lockable, key)
 		}

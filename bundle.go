@@ -137,7 +137,7 @@ func Bundle() sdk.Bundle {
 		// An operator's edit to any of these outranks the file name on every
 		// rescan: a mislabeled disc, track or brand is fixed once.
 		LockableMediaFields: []string{"title", "media.artist", "media.disc-id", "media.track",
-			"media.brand", "media.language"},
+			"media.brand", "media.language", "media.genre", "media.vocals", "media.singers"},
 		Layouts: []sdk.LayoutSpec{{ID: "home", Role: "browse", Sections: []sdk.SectionSpec{
 			{ID: "recently-sung", Kind: "shelf",
 				Title:       sdk.LocaleString{"en": "Recently Sung", "fr": "Chantées récemment"},

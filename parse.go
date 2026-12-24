@@ -94,11 +94,11 @@ var knownBrandNames = func() map[string]string {
 var (
 	// Keep the separator compact: "SC8125-03 - Artist - Title" carries a
 	// disc and track, but "UB40 - 123 - Live" starts with an artist.
-	reDiscTrackPrefix = regexp.MustCompile(`^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)[-. ](\d+) *- +(.+)$`)
+	reDiscTrackPrefix = regexp.MustCompile(`(?i)^([A-Z]{2,6}) ?(\d{2,6}[A-Z]?)[-. ](\d+) *- +(.+)$`)
 	// A bare disc ID: a folder name or an album tag ("SC8125", "SF 001").
-	reDiscID = regexp.MustCompile(`^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)$`)
+	reDiscID = regexp.MustCompile(`(?i)^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)$`)
 	// Trailing parenthesized "(SC8125-03)" produced by compact disc-track presets.
-	reParenDiscTrack = regexp.MustCompile(`^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)-(\d+)$`)
+	reParenDiscTrack = regexp.MustCompile(`(?i)^([A-Z]{2,6}) ?-?(\d{2,6}[A-Z]?)-(\d+)$`)
 	// "03 - Artist - Title" inside a disc folder.
 	reLeadingTrack = regexp.MustCompile(`^(\d+) *[-.] +(.+)$`)
 	// Bracketed karaoke markers in a title or file name.
@@ -253,15 +253,15 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	case found.ass != nil:
 		s.class, s.sync = ClassLRC, found.ass.Sync
 		s.lyrics = found.ass
-		for _, line := range s.lyrics.Lines {
-			if line.Singer == SingerTwo || line.Singer == SingerBoth {
-				s.singers = SingersDuet
-				break
-			}
+		if hasSecondSinger(s.lyrics.Lines) {
+			s.singers = SingersDuet
 		}
 	case lrc != nil:
 		s.class, s.sync = ClassLRC, lrc.Lyrics.Sync
 		s.lyrics = &lrc.Lyrics
+		if hasSecondSinger(s.lyrics.Lines) {
+			s.singers = SingersDuet
+		}
 	default:
 		s.class = ClassBacking
 	}
@@ -352,6 +352,15 @@ func analyze(path string, probe sdk.ParseProbe) (song, bool) {
 	return s, true
 }
 
+func hasSecondSinger(lines []LyricLine) bool {
+	for _, line := range lines {
+		if line.Singer == SingerTwo || line.Singer == SingerBoth {
+			return true
+		}
+	}
+	return false
+}
+
 // nameFacts is what a file name (and its disc folder) says.
 type nameFacts struct {
 	title, artist, discID string
@@ -407,9 +416,9 @@ func fromFileName(path string) nameFacts {
 				stem = tail
 			}
 		}
-	} else if m := reDiscTrackPrefix.FindStringSubmatch(stem); m != nil {
+	} else if m := discMatch(reDiscTrackPrefix, stem); m != nil {
 		if n, valid := tagTrack(m[3]); valid {
-			facts.discID = m[1] + m[2]
+			facts.discID = strings.ToUpper(m[1] + m[2])
 			facts.track = n
 			stem = m[4]
 		}
@@ -452,9 +461,9 @@ func stripTrailingMeta(stem string) (cleaned, parsedDisc string, track int, bran
 		if !ok {
 			break
 		}
-		if m := reParenDiscTrack.FindStringSubmatch(inner); m != nil {
+		if m := discMatch(reParenDiscTrack, inner); m != nil {
 			if n, valid := tagTrack(m[3]); valid {
-				return rest + stem[end:], m[1] + m[2], n, brand
+				return rest + stem[end:], strings.ToUpper(m[1] + m[2]), n, brand
 			}
 		}
 		if n, valid := tagTrack(strings.TrimPrefix(inner, "Track=")); valid {
@@ -543,11 +552,25 @@ func stripMarkers(s string) (string, markers) {
 // discID normalizes a bare disc ID ("SC 8125", "SC-8125" → "SC8125"); "" when
 // s is not one.
 func discID(s string) string {
-	m := reDiscID.FindStringSubmatch(strings.TrimSpace(s))
+	m := discMatch(reDiscID, strings.TrimSpace(s))
 	if m == nil {
 		return ""
 	}
-	return m[1] + m[2]
+	return strings.ToUpper(m[1] + m[2])
+}
+
+// discMatch matches a disc-ID pattern. An ID that is not all capitals must
+// carry a known label's prefix, so "Vol 12", "Disc 01" or "NOW 90s" stays an
+// ordinary name.
+func discMatch(re *regexp.Regexp, s string) []string {
+	m := re.FindStringSubmatch(s)
+	if m == nil {
+		return nil
+	}
+	if prefix := strings.ToUpper(m[1]); (m[1] != prefix || m[2] != strings.ToUpper(m[2])) && knownBrands[prefix] == "" {
+		return nil
+	}
+	return m
 }
 
 // discPrefix is the leading capital letters of a normalized disc ID

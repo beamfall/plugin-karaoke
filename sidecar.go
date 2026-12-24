@@ -59,22 +59,29 @@ type sidecars struct {
 // error: a parse hook must not fail a scan.
 func findSidecars(path string) sidecars {
 	var found sidecars
-	stem := strings.TrimSuffix(path, filepath.Ext(path))
-	if name, ok := siblingPath(stem, extCDG); ok {
-		if info, err := os.Stat(name); err == nil && info.Size() > 0 && info.Size()%cdgPacketBytes == 0 {
-			found.cdg, found.cdgPath = true, name
-		}
+	folder, err := openFolder(filepath.Dir(path))
+	if err != nil {
+		return found
 	}
-	if name, ok := siblingPath(stem, extLRC); ok {
-		if data, ok := readBounded(name, maxSidecarBytes); ok {
+	defer func() { _ = folder.Close() }()
+	base := filepath.Base(path)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if file := sibling(folder, stem, extCDG); file != nil {
+		if file.size > 0 && file.size%cdgPacketBytes == 0 {
+			found.cdg, found.cdgPath = true, filepath.Join(folder.Name(), file.Name())
+		}
+		_ = file.Close()
+	}
+	if file := sibling(folder, stem, extLRC); file != nil {
+		if data, ok := file.readBounded(maxSidecarBytes); ok {
 			if lrc, err := ParseLRC(data); err == nil {
 				found.lrc = &lrc
 			}
 		}
 	}
 	for _, ext := range []string{extASS, extSSA} {
-		if name, ok := siblingPath(stem, ext); ok {
-			if data, ok := readBounded(name, maxSidecarBytes); ok {
+		if file := sibling(folder, stem, ext); file != nil {
+			if data, ok := file.readBounded(maxSidecarBytes); ok {
 				if ass, err := ParseASS(data); err == nil {
 					found.ass = &ass
 					break
@@ -82,16 +89,15 @@ func findSidecars(path string) sidecars {
 			}
 		}
 	}
-	base := filepath.Base(path)
-	if name, ok := siblingPath(stem, extTXT); ok {
-		if data, ok := readBounded(name, maxSidecarBytes); ok {
+	if file := sibling(folder, stem, extTXT); file != nil {
+		if data, ok := file.readBounded(maxSidecarBytes); ok {
 			if song, err := ParseUltraStar(data); err == nil {
 				found.claim(&song, base, true)
 			}
 		}
 	}
 	if found.ultraStar == nil && !found.ultraStarVideo {
-		ultraStarNaming(path, &found)
+		ultraStarNaming(folder, base, &found)
 	}
 	return found
 }
@@ -117,15 +123,9 @@ func sameName(header, base string) bool {
 }
 
 // ultraStarNaming scans a bounded prefix of a folder for an UltraStar .txt
-// whose #AUDIO or #VIDEO names path's file, and claims the first one found.
-func ultraStarNaming(path string, found *sidecars) {
-	dir, base := filepath.Dir(path), filepath.Base(path)
-	f, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	defer func() { _ = f.Close() }()
-	entries, _ := f.ReadDir(maxFolderEntries)
+// whose #AUDIO or #VIDEO names base, and claims the first one found.
+func ultraStarNaming(folder *os.File, base string, found *sidecars) {
+	entries, _ := folder.ReadDir(maxFolderEntries)
 	if len(entries) == 0 {
 		return
 	}
@@ -140,7 +140,11 @@ func ultraStarNaming(path string, found *sidecars) {
 			return
 		}
 		txtRead++
-		data, ok := readBounded(filepath.Join(dir, entry.Name()), min(maxFolderTxtBytes, budget))
+		file := openRegular(folder, entry.Name())
+		if file == nil {
+			continue
+		}
+		data, ok := file.readBounded(min(maxFolderTxtBytes, budget))
 		budget -= len(data)
 		if !ok {
 			continue
@@ -151,29 +155,58 @@ func ultraStarNaming(path string, found *sidecars) {
 	}
 }
 
-// siblingPath returns stem+"."+ext in lower or upper case, whichever exists as
-// a regular file.
-func siblingPath(stem, ext string) (string, bool) {
-	for _, candidate := range []string{stem + "." + ext, stem + "." + strings.ToUpper(ext)} {
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			return candidate, true
+// sibling opens the first regular file matching stem+"."+ext in any case.
+func sibling(folder *os.File, stem, ext string) *sidecarFile {
+	// All extensions are three ASCII letters. Probe the eight spellings
+	// in constant space, without listing a large library for each track.
+	upper := strings.ToUpper(ext)
+	for _, mask := range [...]int{0, 7, 1, 2, 3, 4, 5, 6} {
+		suffix := []byte(ext)
+		for i := range suffix {
+			if mask&(1<<i) != 0 {
+				suffix[i] = upper[i]
+			}
+		}
+		if file := openRegular(folder, stem+"."+string(suffix)); file != nil {
+			return file
 		}
 	}
-	return "", false
+	return nil
 }
 
-// readBounded reads a whole regular file of at most limit bytes. Anything
-// else (a FIFO, a device) is refused before it is opened: opening a FIFO for
-// reading blocks until a writer appears.
-func readBounded(name string, limit int) ([]byte, bool) {
-	if info, err := os.Stat(name); err != nil || !info.Mode().IsRegular() || info.Size() > int64(limit) {
-		return nil, false
+type sidecarFile struct {
+	*os.File
+	size int64
+}
+
+// Only single components may be opened relative to the pinned media directory.
+// The entry can change after enumeration, so validate the actual descriptor.
+func openRegular(folder *os.File, name string) *sidecarFile {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
+		return nil
 	}
-	f, err := os.Open(name)
+	f, err := openChild(folder, name)
 	if err != nil {
+		return nil
+	}
+	return regularFile(f)
+}
+
+func regularFile(f *os.File) *sidecarFile {
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil
+	}
+	return &sidecarFile{File: f, size: info.Size()}
+}
+
+// readBounded consumes and closes the file. Limit the read even if it grows.
+func (f *sidecarFile) readBounded(limit int) ([]byte, bool) {
+	defer func() { _ = f.Close() }()
+	if f.size > int64(limit) {
 		return nil, false
 	}
-	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil || len(data) > limit {
 		return nil, false

@@ -256,3 +256,139 @@ func TestParseLRCHugeOffsetDoesNotOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLRCBreakEndsEachSinger(t *testing.T) {
+	for _, tc := range []struct {
+		name, voices string
+		ends         []time.Duration
+	}{
+		{"simultaneous", "[00:05]M: Lead\n[00:05]F: Harmony\n", []time.Duration{6 * time.Second, 6 * time.Second}},
+		{"staggered", "[00:04]F: Harmony\n[00:05]M: Lead\n", []time.Duration{5 * time.Second, 6 * time.Second}},
+		{"explicit ends", "[00:04]D: Together<00:05>\n[00:05]F: Harmony<00:08>\n", []time.Duration{5 * time.Second, 6 * time.Second}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lrc, err := ParseLRC([]byte(tc.voices + "[00:06]\n[00:09]\n[00:20]M: Return\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := lrc.Lyrics.Lines
+			if len(lines) != len(tc.ends)+1 {
+				t.Fatalf("unexpected lines: %+v", lines)
+			}
+			for i, want := range tc.ends {
+				if got := lines[i].End; got != want {
+					t.Errorf("%q ends at %v, want %v", lines[i].Text, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestParseLRCPreservesSimultaneousDuetLines(t *testing.T) {
+	lrc, err := ParseLRC([]byte(
+		"[00:05.00]M: Lead part\n" +
+			"[00:05.00]F: Harmony part\n" +
+			"[00:05.00]F: Translation dropped\n" +
+			"[00:10.00]D: Together\n",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lrc.Lyrics.Lines) != 3 {
+		t.Fatalf("line count = %d, want 3: %+v", len(lrc.Lyrics.Lines), lrc.Lyrics.Lines)
+	}
+	if got := lrc.Lyrics.Lines[0]; got.Singer != SingerOne || got.Text != "Lead part" {
+		t.Errorf("line 0 = %+v", got)
+	}
+	if got := lrc.Lyrics.Lines[1]; got.Singer != SingerTwo || got.Text != "Harmony part" {
+		t.Errorf("line 1 = %+v", got)
+	}
+	if got := lrc.Lyrics.Lines[2]; got.Singer != SingerBoth || got.Text != "Together" {
+		t.Errorf("line 2 = %+v", got)
+	}
+}
+
+func TestParseLRCAlternatingSingers(t *testing.T) {
+	for _, input := range []string{
+		"[00:05]M: One\n[00:10]F: Two\n[00:30]M: Three\n",
+		"[00:05]M: <00:05>One\n[00:10]F: <00:10>Two\n[00:30]M: <00:30>Three\n",
+	} {
+		lrc, err := ParseLRC([]byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lrc.Lyrics.Lines[0].End; got != 10*time.Second {
+			t.Errorf("%q: first line ends at %v, want 10s", input, got)
+		}
+	}
+}
+
+func TestParseLRCDropsUnprefixedTranslation(t *testing.T) {
+	lrc, err := ParseLRC([]byte("[00:05]F: Bonjour\n[00:05]Hello\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lrc.Lyrics.Lines) != 1 || lrc.Lyrics.Lines[0].Singer != SingerTwo {
+		t.Fatalf("lines = %+v", lrc.Lyrics.Lines)
+	}
+}
+
+func TestParseLRCWordTimedDuetKeepsEveryWordLit(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		end   time.Duration
+	}{
+		{"[00:10]M: <00:10.00>hello <00:10.50>world\n[00:10]F: <00:10.20>oh <00:10.60>yeah\n", 11500 * time.Millisecond},
+		{"[00:10]M: <00:10>hello <00:13>world\n[00:12]F: <00:12>oh\n", 14 * time.Second},
+	} {
+		lrc, err := ParseLRC([]byte(tc.input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lrc.Lyrics.Lines[0].End; got != tc.end {
+			t.Errorf("%q: first line ends at %v, want %v", tc.input, got, tc.end)
+		}
+	}
+}
+
+func TestParseLRCBreakEndsOlderLitLine(t *testing.T) {
+	for _, input := range []string{
+		"[00:00]M: <00:00>a <00:10>b\n[00:05]F: c\n[00:12]\n[00:40]M: d\n",
+		"[00:00]<00:00>a <00:10>b\n[00:05]c\n[00:12]\n[00:40]d\n",
+	} {
+		lrc, err := ParseLRC([]byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lrc.Lyrics.Lines[0].End; got != 12*time.Second {
+			t.Errorf("%q: first line ends at %v, want 12s", input, got)
+		}
+	}
+}
+
+// Many lines with no later line that qualifies must not scan the whole file
+// for each one.
+func TestParseLRCManyOpenLinesStaysFast(t *testing.T) {
+	for name, input := range map[string]string{
+		"far word tag": strings.Repeat("[00:01]<00:00>a<99000:00>b\n[00:02]c\n", 30_000),
+		"huge offset":  "[offset:999999999]\n" + strings.Repeat("[00:01]a\n[00:02]b\n", 30_000),
+	} {
+		started := time.Now()
+		if _, err := ParseLRC([]byte(input)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if took := time.Since(started); took > 5*time.Second {
+			t.Errorf("%s took %v", name, took)
+		}
+	}
+}
+
+func TestParseLRCOffsetClampKeepsCueOrder(t *testing.T) {
+	lrc, err := ParseLRC([]byte("[offset:5000]\n[00:01]<00:06>a\n[00:02]<00:07>b\n[00:10]<00:10>c\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lrc.Lyrics.Lines[0].End; got != ms(2000) {
+		t.Fatalf("first line ends at %v, lines %v", got, lineSummary(lrc.Lyrics.Lines))
+	}
+}

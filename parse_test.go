@@ -237,6 +237,33 @@ func TestTimedLyrics(t *testing.T) {
 	}
 }
 
+func TestSidecarSymlinksAreIgnored(t *testing.T) {
+	for name, data := range map[string]string{
+		"song.Lrc":  "[00:01]outside\n",
+		"song.Ass":  "[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,One,,0,0,0,,outside\n",
+		"song.Ssa":  "[Events]\nDialogue: 0,0:00:01.00,0:00:03.00,One,,0,0,0,,outside\n",
+		"song.Cdg":  cdgBytes,
+		"song.Txt":  strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
+		"other.txt": strings.Replace(ultraStarSong, "queen.mp3", "song.mp3", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"library/song.mp3": "", "outside": data})
+			library := filepath.Join(dir, "library")
+			if err := os.Symlink(filepath.Join("..", "outside"), filepath.Join(library, name)); err != nil {
+				t.Skipf("symlink: %v", err)
+			}
+			path := filepath.Join(library, "song.mp3")
+			parsed, ok := karaoke.New().Parse(path, sdk.ParseProbe{})
+			if !ok || parsed.Class != karaoke.ClassBacking {
+				t.Fatalf("symlink %q: class = %q, ok = %v", name, parsed.Class, ok)
+			}
+			if _, ok := karaoke.New().TimedLyrics(path, sdk.ParseProbe{}); ok {
+				t.Fatalf("read lyrics through %q", name)
+			}
+		})
+	}
+}
+
 func TestUltraStarFolderScanIsBounded(t *testing.T) {
 	// A folder with >64 non-.txt files still discovers its UltraStar .txt.
 	files := map[string]string{
@@ -328,6 +355,64 @@ func TestComposedPicture(t *testing.T) {
 		if g, x, ok := p.ComposedPicture(filepath.Join(dir, path)); ok {
 			t.Errorf("%s composed: %q %q", path, g, x)
 		}
+	}
+}
+
+func TestCaseFoldedDiscIDsAndMixedCaseSidecars(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"sc8125/03 - Toto - Africa.mp3": "",
+		"sc8125/03 - Toto - Africa.Cdg": cdgBytes,
+		"lrc/song.ogg":                  "",
+		"lrc/song.Lrc":                  "[00:01.00]mixed case lrc\n",
+		"txt/us.mp3":                    "",
+		"txt/us.Txt":                    strings.Replace(ultraStarSong, "queen.mp3", "us.mp3", 1),
+	})
+	p := karaoke.New()
+
+	parsed, ok := p.Parse(filepath.Join(dir, "sc8125/03 - Toto - Africa.mp3"), sdk.ParseProbe{})
+	if !ok || parsed.Class != karaoke.ClassCDG || parsed.Index != 3 {
+		t.Fatalf("mixed-case cdg/disc = %+v ok=%v", parsed, ok)
+	}
+	fields := fieldMap(p.ParseMediaFields(filepath.Join(dir, "sc8125/03 - Toto - Africa.mp3"), sdk.ParseProbe{}))
+	if fields["disc-id"] != "SC8125" || fields["brand"] != "Sound Choice" {
+		t.Fatalf("fields = %+v, want SC8125 / Sound Choice", fields)
+	}
+
+	parsed, ok = p.Parse(filepath.Join(dir, "lrc/song.ogg"), sdk.ParseProbe{})
+	if !ok || parsed.Class != karaoke.ClassLRC {
+		t.Fatalf("mixed-case lrc = %+v ok=%v", parsed, ok)
+	}
+
+	parsed, ok = p.Parse(filepath.Join(dir, "txt/us.mp3"), sdk.ParseProbe{})
+	if !ok || parsed.Class != karaoke.ClassUltraStar {
+		t.Fatalf("mixed-case txt = %+v ok=%v", parsed, ok)
+	}
+
+	// Lowercase disc-track prefix in filename.
+	parsed, ok = p.Parse("/lib/sf001-04 - Artist - Song.mp3", sdk.ParseProbe{})
+	if !ok || parsed.Index != 4 {
+		t.Fatalf("lowercase prefix = %+v ok=%v", parsed, ok)
+	}
+	fields = fieldMap(p.ParseMediaFields("/lib/sf001-04 - Artist - Song.mp3", sdk.ParseProbe{}))
+	if fields["disc-id"] != "SF001" || fields["brand"] != "Sunfly" {
+		t.Fatalf("lowercase prefix fields = %+v, want SF001 / Sunfly", fields)
+	}
+}
+
+func TestOrdinaryNamesAreNotDiscIDsAndLRCDuetIsMarked(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"Vol 12/03 - Toto - Africa.mp3": "",
+		"duet.mp3":                      "",
+		"duet.lrc":                      "[00:01]M: One\n[00:02]F: Two\n",
+	})
+	p := karaoke.New()
+	fields := fieldMap(p.ParseMediaFields(filepath.Join(dir, "Vol 12/03 - Toto - Africa.mp3"), sdk.ParseProbe{}))
+	if got := fields["disc-id"]; got != "" {
+		t.Errorf("disc-id = %q, want none", got)
+	}
+	fields = fieldMap(p.ParseMediaFields(filepath.Join(dir, "duet.mp3"), sdk.ParseProbe{}))
+	if got := fields["singers"]; got != karaoke.SingersDuet {
+		t.Errorf("singers = %q, want duet", got)
 	}
 }
 
@@ -505,4 +590,26 @@ func TestParseTrailingMetaAndBrandTags(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestCaseFoldingKeepsDelimitedDiscRules(t *testing.T) {
+	p := karaoke.New()
+	for path, want := range map[string]string{
+		"/lib/ub40 - 123 - Live.mp3":           "",
+		"/lib/NOW 90s/03 - Toto - Africa.mp3":  "",
+		"/lib/Toto - Africa (MTV 90s-2).mp3":   "",
+		"/lib/SC8125a-03 - Toto - Africa.mp3":  "SC8125A",
+		"/lib/ub40 - Red Red Wine.mp3":         "",
+		"/lib/Artist - Song (ub40).mp3":        "",
+		"/lib/Artist - Song (vol12-03).mp3":    "",
+		"/lib/Artist - Song (sc8125-03).mp3":   "SC8125",
+		"/lib/(sc8125) - 311 - Amber.mp3":      "SC8125",
+		"/lib/sc8125-1000 - Toto - Africa.mp3": "SC8125",
+		"/lib/Disc=sc8125/Toto - Africa.mp3":   "SC8125",
+		"/lib/Toto - Africa (Disc=sc8125).mp3": "SC8125",
+	} {
+		if got := fieldMap(p.ParseMediaFields(path, sdk.ParseProbe{}))["disc-id"]; got != want {
+			t.Errorf("%s: disc-id = %q, want %q", path, got, want)
+		}
+	}
 }
