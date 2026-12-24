@@ -524,14 +524,17 @@ func stripMarkers(s string) (string, markers) {
 	cleaned := reMarker.ReplaceAllStringFunc(s, func(match string) string {
 		sub := reMarker.FindStringSubmatch(match)
 		label := strings.ToLower(sub[1])
+		styleOf := strings.TrimSpace(firstNonEmpty(sub[2], sub[3], sub[4]))
 		switch {
+		case styleOf != "":
+			// The rest of the label is an artist name, which can hold "vocal".
 		case strings.Contains(label, "vocal"):
 			m.vocals = true
 		case strings.HasPrefix(label, "duet"):
 			m.duet = true
 		}
 		if m.styleOf == "" {
-			m.styleOf = strings.TrimSpace(firstNonEmpty(sub[2], sub[3], sub[4]))
+			m.styleOf = styleOf
 		}
 		return ""
 	})
