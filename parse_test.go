@@ -596,6 +596,9 @@ func TestCaseFoldingKeepsDelimitedDiscRules(t *testing.T) {
 	p := karaoke.New()
 	for path, want := range map[string]string{
 		"/lib/ub40 - 123 - Live.mp3":           "",
+		"/lib/NOW 90s/03 - Toto - Africa.mp3":  "",
+		"/lib/Toto - Africa (MTV 90s-2).mp3":   "",
+		"/lib/SC8125a-03 - Toto - Africa.mp3":  "SC8125A",
 		"/lib/ub40 - Red Red Wine.mp3":         "",
 		"/lib/Artist - Song (ub40).mp3":        "",
 		"/lib/Artist - Song (vol12-03).mp3":    "",

@@ -559,14 +559,15 @@ func discID(s string) string {
 	return strings.ToUpper(m[1] + m[2])
 }
 
-// discMatch matches a disc-ID pattern. A prefix that is not all capitals must
-// be a known label's, so "Vol 12" or "Disc 01" stays an ordinary name.
+// discMatch matches a disc-ID pattern. An ID that is not all capitals must
+// carry a known label's prefix, so "Vol 12", "Disc 01" or "NOW 90s" stays an
+// ordinary name.
 func discMatch(re *regexp.Regexp, s string) []string {
 	m := re.FindStringSubmatch(s)
 	if m == nil {
 		return nil
 	}
-	if prefix := strings.ToUpper(m[1]); m[1] != prefix && knownBrands[prefix] == "" {
+	if prefix := strings.ToUpper(m[1]); (m[1] != prefix || m[2] != strings.ToUpper(m[2])) && knownBrands[prefix] == "" {
 		return nil
 	}
 	return m
